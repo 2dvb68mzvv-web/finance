@@ -337,7 +337,7 @@ on('bulk', () => {
 
 /* ---------- Relevé bancaire ---------- */
 
-on('statement', () => sheet('Lire un relevé bancaire', html`<p>Télécharge ton relevé depuis le site de ta banque au format <b>CSV</b> ou <b>OFX</b>, de préférence sur 3 à 12 mois. L'app repère ce qui revient et te propose de l'ajouter.</p><p class="note" style="margin-top:14px">Le fichier est lu sur ton téléphone. Il n'est envoyé nulle part.</p><p class="err" role="alert"></p><div class="foot"><button type="button" class="btn p w" data-do="pickstatement">${icon('upload')}Choisir le fichier</button></div>`));
+on('statement', () => sheet('Lire un relevé bancaire', html`<p>Télécharge ton relevé depuis le site de ta banque au format <b>CSV</b> ou <b>OFX</b>, L'app repère ce qui revient et te propose de l'ajouter. Un mois suffit pour démarrer ; avec 3 mois ou plus, elle voit aussi les hausses de prix et les paiements trimestriels.</p><p class="note" style="margin-top:14px">Le fichier est lu sur ton téléphone. Il n'est envoyé nulle part.</p><p class="err" role="alert"></p><div class="foot"><button type="button" class="btn p w" data-do="pickstatement">${icon('upload')}Choisir le fichier</button></div>`));
 on('pickstatement', () => pickFile('', async file => {
   let txs = [];
   try { txs = parseStatement(decode(await file.arrayBuffer())); } catch { /* traité juste après */ }
@@ -346,10 +346,15 @@ on('pickstatement', () => pickFile('', async file => {
 }));
 function statementReview(txs) {
   const p = P(), known = new Set(p.items.map(i => i.src).filter(Boolean)), names = new Set(p.items.filter(i => i.freq !== 'once').map(i => i.type + i.name.toLowerCase()));
-  const { recurring, others } = detectRecurring(txs), fresh = others.map(toOnce).filter(i => !known.has(i.src));
-  const items = recurring.map(r => ({ r, item: toItem(r), dup: names.has(r.type + r.name.toLowerCase()) }));
+  const { recurring, maybe, others } = detectRecurring(txs), dup = x => names.has(x.type + x.name.toLowerCase());
+  // Ce qui correspond à une charge déjà suivie n'est pas proposé une seconde fois en ponctuel.
+  const fresh = others.map(toOnce).filter(i => !known.has(i.src) && !dup(i));
+  const items = [...recurring, ...maybe].map(r => ({ r, item: toItem(r), dup: dup(r) })), seen = recurring.length;
+  const line = ({ r, item, dup }, k) => html`<label class="row" style="cursor:pointer"><input type="checkbox" name="r${k}" ${r.sure && !dup ? raw('checked') : ''}>${tile(item)}<span class="t"><b>${item.name}</b><span>${dup ? 'Déjà dans tes charges' : r.txs.length > 1 ? `${FREQS[item.freq].short}, vu ${r.txs.length} fois` : `Le ${D.parts(item.start)[2]} du mois, ${catOf(p, item.cat).name.toLowerCase()}`}</span></span><span class="a">${signedAmt({ type: item.type, amount: r.amount })}</span></label>`;
   const f = sheet(`${txs.length} opérations lues`, html`<p class="muted">Du ${D.fmtFull(txs[0].date)} au ${D.fmtFull(txs.at(-1).date)}.</p>
-    ${items.length ? html`<h3 style="margin-top:16px">Ce qui revient régulièrement</h3>${items.map(({ r, item, dup }, k) => html`<label class="row" style="cursor:pointer"><input type="checkbox" name="r${k}" ${r.sure && !dup ? raw('checked') : ''}>${tile(item)}<span class="t"><b>${item.name}</b><span>${FREQS[item.freq].short}, vu ${r.txs.length} fois${dup ? ', déjà dans tes charges' : ''}</span></span><span class="a">${signedAmt({ type: item.type, amount: r.amount })}</span></label>`)}` : html`<p style="margin-top:14px">Rien de régulier repéré. Un relevé sur 3 mois ou plus donne de meilleurs résultats.</p>`}
+    ${seen ? html`<h3 style="margin-top:16px">Ce qui revient régulièrement</h3>${items.slice(0, seen).map(line)}` : ''}
+    ${maybe.length ? html`<h3 style="margin-top:16px">Sans doute tous les mois</h3><p class="muted small" style="margin-top:4px">Vu une seule fois, car ton relevé est court. Laisse coché ce qui revient chaque mois.</p>${items.slice(seen).map((x, k) => line(x, seen + k))}` : ''}
+    ${items.length ? '' : html`<p style="margin-top:14px">Rien de régulier repéré. Un relevé sur 3 mois ou plus donne de meilleurs résultats.</p>`}
     ${fresh.length ? check('others', `Ajouter aussi les ${fresh.length} autres opérations`, false, 'Comme dépenses et revenus ponctuels, classés par catégorie') : ''}${foot('Ajouter la sélection')}`, {
     onSubmit: () => {
       const chosen = items.filter((_, k) => f.elements['r' + k]?.checked), skipped = items.filter((_, k) => !f.elements['r' + k]?.checked && !items[k].dup);

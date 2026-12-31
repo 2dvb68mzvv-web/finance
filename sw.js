@@ -1,5 +1,5 @@
 // Hors connexion : réseau d'abord (3 s maximum), sinon la dernière version gardée.
-const CACHE = 'reste-1.0.0';
+const CACHE = 'reste-1.0.1';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/archivo-latin.woff2', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   ...['app', 'categories', 'charts', 'dates', 'demo', 'forms', 'icons', 'ics', 'importers', 'model', 'money', 'state', 'store', 'ui', 'views'].map(f => `js/${f}.js`)];
 

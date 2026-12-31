@@ -116,9 +116,15 @@ export function cleanLabel(label) {
 const PERIODS = [['weekly', 7, 1.5], ['biweekly', 14, 2], ['monthly', 30.4, 5], ['bimonthly', 61, 7], ['quarterly', 91, 10], ['semiannual', 182, 14], ['yearly', 365, 20]];
 const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 
+// Catégories presque toujours payées tous les mois.
+const MONTHLY = ['logement', 'energie', 'telecom', 'assurance', 'credit', 'streaming', 'musique', 'tech', 'sport', 'sante', 'salaire', 'aides', 'locatif'];
+const SHORT = 62; // jours : en dessous, un paiement mensuel peut n'apparaître qu'une fois
+
 /**
  * Repère les prélèvements et revenus qui reviennent.
- * → { recurring: [{ name, type, freq, amount, dates, txs, sure }], others: [tx] }
+ * maybe : vus une seule fois sur un relevé court, mais qui ressemblent à du mensuel
+ * (prélèvement SEPA, loyer, salaire, abonnement connu). À confirmer par la personne.
+ * → { recurring: [{ name, type, freq, amount, txs, cat, sure }], maybe: [idem], others: [tx] }
  */
 export function detectRecurring(txs) {
   const groups = {};
@@ -152,7 +158,21 @@ export function detectRecurring(txs) {
     }
   }
   recurring.sort((a, b) => (a.type === b.type ? b.amount - a.amount : a.type === 'in' ? -1 : 1));
-  return { recurring, others: txs.filter((_, i) => !used.has(i)) };
+  const maybe = [];
+  if (txs.length && diffDays(txs[0].date, txs.at(-1).date) <= SHORT) {
+    for (const g of Object.values(groups)) {
+      if (g.txs.length !== 1 || used.has(g.txs[0].i)) continue;
+      const t = g.txs[0], type = t.amount < 0 ? 'out' : 'in', label = plain(t.label), cat = guessCategory(g.name + ' ' + t.label, type);
+      const debit = type === 'out' && /prlv|prelev|\bprel\b|mandat|abonn|mensualit/.test(label), usual = MONTHLY.includes(cat);
+      if (!debit && !usual) continue;
+      // Une pharmacie payée par carte n'est pas une mutuelle.
+      if (cat === 'sante' && !debit) continue;
+      used.add(t.i);
+      maybe.push({ id: uid(), name: g.name, type, freq: 'monthly', amount: Math.abs(t.amount), txs: [t], cat, sure: usual });
+    }
+    maybe.sort((a, b) => (a.type === b.type ? b.amount - a.amount : a.type === 'in' ? -1 : 1));
+  }
+  return { recurring, maybe, others: txs.filter((_, i) => !used.has(i)) };
 }
 
 function splitByAmount(list) {

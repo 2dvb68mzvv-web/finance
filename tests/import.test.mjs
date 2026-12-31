@@ -42,6 +42,18 @@ test('détection : mensuel, hausse de prix, dépenses ordinaires ignorées', () 
   assert.deepEqual([it.freq, it.start, it.cat], ['monthly', '2026-08-07', 'musique']);
   assert.deepEqual(it.prices, [{ from: null, amount: 1299 }, { from: '2026-10-01', amount: 1499 }]);
 });
+test('relevé d’un seul mois : prélèvements et salaire proposés, achats laissés de côté', () => {
+  const tx = [['05', -62000, 'PRLV SEPA LOYER AGENCE DU PORT'], ['07', -5840, 'PRLV SEPA ASSUR AUTO PLUS 88213'], ['10', -4310, 'CARTE 09/12 CARREFOUR CITY'], ['12', -1214, 'CARTE 11/12 SPOTIFY'], ['13', -890, 'CARTE 12/12 PHARMACIE DU LAC'], ['17', -3500, 'PRLV SEPA PAYPAL EUROPE 99XK'], ['18', -5170, 'CARTE 17/12 CARREFOUR CITY'], ['28', 190000, 'VIR SEPA SALAIRE ACME']].map(([d, amount, label]) => ({ date: `2026-12-${d}`, amount, label }));
+  const { recurring, maybe, others } = I.detectRecurring(tx);
+  assert.equal(recurring.length, 0);
+  assert.deepEqual(maybe.map(m => [m.cat, m.sure]), [['salaire', true], ['logement', true], ['assurance', true], ['autre', false], ['musique', true]]);
+  assert.equal(others.length, 3);
+  assert.deepEqual([I.toItem(maybe[1]).start, I.toItem(maybe[1]).freq], ['2026-12-05', 'monthly']);
+});
+test('relevé long : un prélèvement vu une seule fois n’est pas supposé mensuel', () => {
+  const { maybe, others } = I.detectRecurring([{ date: '2026-07-01', amount: -100, label: 'CARTE PAIN' }, { date: '2026-12-01', amount: -5000, label: 'PRLV SEPA EDF' }]);
+  assert.deepEqual([maybe.length, others.length], [0, 2]);
+});
 test('saisie en rafale', () => {
   const r = I.parseBulk('Théâtre 21,50 le 7\nBox 24,90 7\nLoyer 1 250 € 5\n+ Salaire 1900 le 28\nAssurance auto 420 annuel le 16\nMutuelle\n12\nParking 31', '2026-12-31');
   assert.deepEqual(r.map(x => x.ok), [true, true, true, true, true, false, false, true]);
@@ -50,7 +62,7 @@ test('saisie en rafale', () => {
     ['Salaire', 190000, '2026-12-28', 'in', 'monthly'], ['Assurance auto', 42000, '2026-12-16', 'out', 'yearly'], ['Parking', 3100, '2026-12-01', 'out', 'monthly']]);
 });
 test('catégories devinées', () => {
-  const t = { 'Mutuelle': 'sante', 'Assurance auto': 'assurance', 'Free': 'telecom', 'Cinéma': 'loisirs', 'Netflix': 'streaming', 'Spotify': 'musique', 'Loyer': 'logement', 'EDF': 'energie', 'Basic-Fit': 'sport', 'Frais bancaires': 'impots', 'Uber Eats': 'resto', 'Uber': 'transport', 'Crédit auto': 'credit', 'xyz': 'autre' };
+  const t = { 'Assur auto plus': 'assurance', 'Box telecom': 'telecom', 'Box internet': 'telecom', 'Box de stockage': 'logement', 'Assurance vie': 'epargne', 'Mutuelle': 'sante', 'Assurance auto': 'assurance', 'Free': 'telecom', 'Cinéma': 'loisirs', 'Netflix': 'streaming', 'Spotify': 'musique', 'Loyer': 'logement', 'EDF': 'energie', 'Basic-Fit': 'sport', 'Frais bancaires': 'impots', 'Uber Eats': 'resto', 'Uber': 'transport', 'Crédit auto': 'credit', 'xyz': 'autre' };
   for (const [k, v] of Object.entries(t)) assert.equal(guessCategory(k), v, k);
   assert.equal(guessCategory('Salaire', 'in'), 'salaire');
 });
