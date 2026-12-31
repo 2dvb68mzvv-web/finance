@@ -32,11 +32,26 @@ export function sheet(title, body, { onSubmit, onReady } = {}) {
   const d = dlg();
   if (!d.open) lastFocus = document.activeElement;
   render(d, html`<form method="dialog" novalidate><div class="sh"><h2 id="sheet-title">${title}</h2><button type="button" class="ib" data-do="close" aria-label="Fermer">${icon('x')}</button></div><div class="sb">${body}</div></form>`);
+  drag(d);
   submit = onSubmit || null; dirty = false;
   if (!d.open) d.showModal();
   d.scrollTop = 0;
   onReady?.($('form', d));
   return $('form', d);
+}
+/** La feuille se ferme en la tirant vers le bas, comme dans une app. */
+function drag(d) {
+  const h = $('.sh', d);
+  let y0 = null, dy = 0;
+  h.onpointerdown = e => { if (e.target.closest('button')) return; y0 = e.clientY; h.setPointerCapture(e.pointerId); d.style.transition = 'none'; d.style.animation = 'none'; };
+  h.onpointermove = e => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); d.style.transform = `translateY(${dy}px)`; };
+  h.onpointerup = h.onpointercancel = () => {
+    if (y0 == null) return;
+    y0 = null; d.style.transition = 'transform .24s cubic-bezier(.2,.8,.3,1)';
+    // Une saisie en cours ne se perd pas sur un petit geste.
+    if (dy > (dirty ? 240 : 110)) { d.style.transform = 'translateY(100%)'; setTimeout(() => { d.close(); }, 200); } else d.style.transform = '';
+    dy = 0;
+  };
 }
 export const closeSheet = () => { const d = dlg(); if (d.open) d.close(); };
 export function initSheet() {
@@ -52,16 +67,17 @@ export function initSheet() {
   d.addEventListener('input', () => { dirty = true; const err = $('.err', d); if (err) err.textContent = ''; });
   // Toucher à côté ferme la feuille, sauf si une saisie est en cours.
   d.addEventListener('click', e => { if (e.target === d && !dirty) d.close(); });
-  d.addEventListener('close', () => { d.innerHTML = ''; submit = null; lastFocus?.isConnected && lastFocus.focus?.({ preventScroll: true }); });
+  d.addEventListener('close', () => { d.innerHTML = ''; d.style.cssText = ''; submit = null; lastFocus?.isConnected && lastFocus.focus?.({ preventScroll: true }); });
   on('close', closeSheet);
 }
 export const field = (label, control, hint) => html`<label class="f"><span>${label}</span>${control}${hint ? html`<small>${hint}</small>` : ''}</label>`;
 export const options = (list, value) => list.map(([v, t]) => html`<option value="${v}" ${v === value ? raw('selected') : ''}>${t}</option>`);
-export const check = (name, label, on, hint) => html`<label class="ck"><input type="checkbox" name="${name}" ${on ? raw('checked') : ''}><span>${label}${hint ? html`<small>${hint}</small>` : ''}</span></label>`;
+export const fr = (label, control, hint) => html`<label class="fr"><span>${label}${hint ? html`<small>${hint}</small>` : ''}</span>${control}</label>`;
+export const check = (name, label, on, hint) => fr(label, html`<input type="checkbox" name="${name}" ${on ? raw('checked') : ''}>`, hint);
 
 /** Demande de confirmation dans la feuille (les alertes du navigateur sont parfois bloquées). */
 export const confirmSheet = (title, text, label, fn) =>
-  sheet(title, html`<p class="muted">${text}</p><p class="err" role="alert"></p><div class="foot"><button class="btn w" style="background:var(--bad);color:var(--bg)">${label}</button><button type="button" class="btn w" data-do="close">Annuler</button></div>`, { onSubmit: fn });
+  sheet(title, html`<p class="muted" style="text-align:center;padding:4px 10px">${text}</p><p class="err" role="alert"></p><div class="foot"><button class="btn w red">${label}</button><button type="button" class="btn w" data-do="close">Annuler</button></div>`, { onSubmit: fn });
 
 /* ---------- Message court, avec annulation ---------- */
 let timer;

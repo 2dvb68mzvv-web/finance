@@ -2,11 +2,12 @@
 
 Budget du mois, prélèvements et frais fixes. L'app répond à une question : **qu'est-ce qu'il me reste vraiment, chaque jour, une fois les prélèvements passés ?**
 
-Aucun compte à créer, aucune connexion à la banque, aucune publicité. Les données restent sur l'appareil.
+Aucun compte à créer, aucune connexion à la banque, aucune publicité. Les montants et les prélèvements restent sur l'appareil.
 
 ## Ce qu'elle fait
 
 - **Mois** : solde prévu jour par jour, point le plus bas, calendrier des prélèvements, montant dépensable jusqu'au prochain revenu, alertes de découvert.
+- **Logos** : 306 marques reconnues d'après le nom, ou un site au choix, ou une photo.
 - **Charges** : loyer, assurances, abonnements, revenus. Fréquences de quotidienne à annuelle, date de fin ou nombre de paiements, partage à plusieurs, essai gratuit, fin d'engagement, pause, résiliation, historique des prix, autres devises.
 - **Budget** : enveloppes par catégorie, dépenses ponctuelles, objectifs d'épargne datés, dettes et prêts.
 - **Analyse** : poids des charges, mois les plus chargés, répartition par catégorie, hausses de prix, règle 50/30/20, solde sur 12 mois, simulateur « Et si tu arrêtais ? ».
@@ -29,6 +30,7 @@ Le dépôt peut être public : il ne contient que le code. Ne jamais y déposer 
 - Sur iPhone, l'app installée et Safari ont chacun leur stockage. Installer l'app **avant** de saisir ses données, ou les transférer avec une sauvegarde.
 - Une page web ne peut pas envoyer de notification programmée sans serveur. C'est le calendrier du téléphone qui s'en charge.
 - Un code oublié ne se récupère pas : les données sont réellement chiffrées (AES-GCM, clé dérivée par PBKDF2).
+- Les logos viennent du service d'icônes de Google. Seul le nom du site est demandé (`netflix.com`), une fois, puis l'image est gardée sur l'appareil. Réglages, puis « Logos des marques » pour les couper. Les logos appartiennent à leurs marques.
 - Le taux des devises étrangères vient de `open.er-api.com`. Seul le code de la devise est envoyé, jamais un montant.
 
 - La lecture d'un PDF dépend de sa mise en page. Les relevés scannés (images) ne sont pas lus.
@@ -48,6 +50,7 @@ npm test    # calculs, import, rappels
 | `js/dates.js` | dates sans heure ni fuseau |
 | `js/importers.js` | relevés, saisie rapide, Finance2 |
 | `js/pdf.js`, `js/pdf-worker.js`, `js/statement-pdf.js` | texte d'un PDF, puis reconstitution des opérations |
+| `js/brands.js`, `js/logos.js` | catalogue de marques, affichage des logos |
 | `js/ics.js` | rappels calendrier |
 | `js/store.js` | enregistrement, chiffrement, sauvegarde |
 | `js/views.js`, `js/forms.js`, `js/charts.js` | écrans, feuilles, graphiques |
@@ -55,4 +58,4 @@ npm test    # calculs, import, rappels
 
 Après une modification, changer le numéro de `CACHE` dans `sw.js`.
 
-Police [Archivo](https://fonts.google.com/specimen/Archivo) (licence OFL), icônes [Lucide](https://lucide.dev) (licence ISC), lecture PDF [pdf.js](https://mozilla.github.io/pdf.js/) (licence Apache 2.0, dossier `vendor/pdfjs`, chargé seulement à l'ouverture d'un PDF). Code sous licence MIT.
+Police du système sur iPhone, [Inter](https://rsms.me/inter/) ailleurs (licence OFL), icônes [Lucide](https://lucide.dev) (licence ISC), lecture PDF [pdf.js](https://mozilla.github.io/pdf.js/) (licence Apache 2.0, dossier `vendor/pdfjs`, chargé seulement à l'ouverture d'un PDF). Code sous licence MIT.

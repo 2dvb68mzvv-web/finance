@@ -2,6 +2,8 @@
 // need : 'besoin' | 'envie' | 'epargne' (sert à la règle 50/30/20)
 // hue  : famille de couleur de la pastille
 
+import { findBrand } from './brands.js';
+
 export const CATEGORIES = [
   { id: 'logement', name: 'Logement', need: 'besoin', hue: 1 },
   { id: 'energie', name: 'Énergie et eau', need: 'besoin', hue: 4 },
@@ -67,8 +69,14 @@ const INCOME_RULES = [
 
 export function guessCategory(name, type = 'out') {
   const n = String(name).toLowerCase();
-  for (const [id, re] of type === 'in' ? INCOME_RULES : RULES) if (re.test(n)) return id;
-  return type === 'in' ? 'autre-revenu' : 'autre';
+  if (type === 'in') { for (const [id, re] of INCOME_RULES) if (re.test(n)) return id; return 'autre-revenu'; }
+  // La marque d'abord (« Orange Bank » mis à part, elle dit mieux de quoi il s'agit), les mots ensuite.
+  const b = findBrand(name);
+  if (b && !(b.cat === 'impots' && /cr[ée]dit|pr[eê]t|mensualit/.test(n.replace(/cr[ée]dit (mutuel|agricole|lyonnais)/, '')))) {
+    if (!(b.cat !== 'assurance' && /\bassur(?!er)|mutuelle/.test(n))) return b.cat === 'aides' ? 'autre' : b.cat;
+  }
+  for (const [id, re] of RULES) if (re.test(n)) return id;
+  return 'autre';
 }
 
 const FALLBACK = { id: 'autre', name: 'Autre', need: 'envie', hue: 0 };

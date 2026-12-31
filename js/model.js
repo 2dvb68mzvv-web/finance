@@ -360,6 +360,7 @@ export function cleanProfile(raw) {
     ...i, id: String(i.id || uid()).replace(/\|/g, ''), name: String(i.name).slice(0, 80), type: i.type === 'in' ? 'in' : 'out',
     freq: FREQS[i.freq] ? i.freq : 'monthly', cat: String(i.cat || 'autre'), end: date(i.end), count: int(i.count) || null, commit: date(i.commit),
     split: Math.max(1, int(i.split) || 1), rate: +i.rate > 0 ? +i.rate : 1,
+    domain: i.domain === 'none' || /^[a-z0-9.-]{1,80}\.[a-z]{2,}$/.test(i.domain || '') ? i.domain : '',
     logo: /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(i.logo || '') ? i.logo : null,
     pauses: (Array.isArray(i.pauses) ? i.pauses : []).filter(x => date(x?.from)).map(x => ({ from: x.from, to: date(x.to) })),
     prices: (Array.isArray(i.prices) && i.prices.length ? i.prices : [{ from: null, amount: i.amount }]).map(x => ({ from: date(x.from), amount: Math.abs(int(x.amount)) })),
