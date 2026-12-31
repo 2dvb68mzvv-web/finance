@@ -40,7 +40,7 @@ export const INCOME_CATEGORIES = [
 const RULES = [
   ['epargne', /[ée]pargne|livret|\bpea\b|\bper\b|assurance[- ]vie|tirelire|\blep\b|\bldds?\b/],
   ['sante', /mutuelle|sant[ée]|pharmac|m[ée]decin|dentist|doctolib|optic|harmonie|\balan\b|\bmgen\b|malakoff|ameli|\bcpam\b|kin[ée]/],
-  ['assurance', /\bassur(?!er)|\bmaif\b|\bmacif\b|\bmatmut\b|\baxa\b|\bgmf\b|allianz|groupama|direct assurance|luko|leocare|\bmaaf\b|pacifica|l'olivier|protection juridique/],
+  ['assurance', /\bassur(?!er)|\bmaif\b|\bmacif\b|\bmatmut\b|\baxa\b|\bgmf\b|allianz|groupama|direct assurance|luko|eurofil|leocare|\bmaaf\b|pacifica|l'olivier|protection juridique/],
   ['logement', /loyer|\bapl\b.*loyer|copro|syndic|foncia|bailleur|\bhlm\b|r[ée]sidence|garage|parking|box (de )?stock|self[- ]?stock|femme de m[ée]nage|habitat/],
   ['credit', /cr[ée]dit|\bpr[eê]t\b|mensualit|cofidis|cetelem|sofinco|floa|younited|\bloa\b|\blld\b|leasing|financement|oney|\balma\b|klarna/],
   ['energie', /\bedf\b|engie|[ée]lectric|\bgaz\b|\beau\b|veolia|suez|octopus|ekwateur|total ?[ée]nergies|vattenfall|\bohm\b|saur\b/],
