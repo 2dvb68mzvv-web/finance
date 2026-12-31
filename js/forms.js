@@ -170,12 +170,14 @@ on('pickbrands', () => {
   });
   const draw = () => {
     const q = $('#bq', f).value.trim(), l = q ? searchBrands(q, 24) : [...chosen.values(), ...POPULAR.filter(b => !chosen.has(b.name))];
-    render($('#bg', f), html`${l.map(b => html`<button type="button" data-b="${b.name}" aria-pressed="${String(chosen.has(b.name))}">${brandTile(b)}<span>${b.name}</span></button>`)}${l.length ? '' : html`<p class="muted" style="grid-column:1/-1;text-align:center;padding:20px 0">Pas dans la liste. Ajoute-la avec le bouton +, tu pourras donner l'adresse de son site pour le logo.</p>`}`);
+    const cell = b => html`<button type="button" data-b="${b.name}" aria-pressed="${String(chosen.has(b.name))}">${brandTile(b)}<span>${b.name}</span></button>`;
+    const all = q ? '' : listFor(P(), 'out').map(c => [c, BRANDS.filter(b => b.cat === c.id && !POPULAR.includes(b))]).filter(x => x[1].length).map(([c, m]) => html`<p class="grp" style="grid-column:1/-1;margin:12px 0 -4px 4px"><span>${c.name}</span></p>${m.map(cell)}`);
+    render($('#bg', f), html`${l.map(cell)}${all}${l.length ? '' : html`<p class="muted" style="grid-column:1/-1;text-align:center;padding:20px 0">Pas dans la liste. Ajoute-la avec le bouton +, tu pourras donner l'adresse de son site pour le logo.</p>`}`);
     $('.foot .p', f).textContent = chosen.size ? `Continuer avec ${chosen.size}` : 'Continuer';
   };
   f.addEventListener('input', draw);
   f.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
-  f.addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (!b) return; const n = b.dataset.b; if (chosen.has(n)) chosen.delete(n); else chosen.set(n, BRANDS.find(x => x.name === n)); b.setAttribute('aria-pressed', chosen.has(n)); $('.foot .p', f).textContent = chosen.size ? `Continuer avec ${chosen.size}` : 'Continuer'; });
+  f.addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (!b) return; const n = b.dataset.b; if (chosen.has(n)) chosen.delete(n); else chosen.set(n, BRANDS.find(x => x.name === n)); $$('[data-b]', f).forEach(x => { if (x.dataset.b === n) x.setAttribute('aria-pressed', chosen.has(n)); }); $('.foot .p', f).textContent = chosen.size ? `Continuer avec ${chosen.size}` : 'Continuer'; });
   draw();
 });
 function amounts(list) {

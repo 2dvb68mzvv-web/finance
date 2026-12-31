@@ -3,7 +3,9 @@
 import { findBrand } from './brands.js';
 import { html, raw } from './ui.js';
 
-const URL_ = 'https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=128&url=http://';
+const URL_ = 'https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=128&url=';
+// Selon les marques, le logo se trouve avec ou sans « www » : on essaie les deux.
+const source = (d, n) => URL_ + (n ? 'http://' : d.split('.').length === 2 ? 'https://www.' : 'https://') + d;
 const KEY = 'reste-logos', RETRY = 14 * 864e5;
 let on = true, seen = {};
 try { seen = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* stockage bloqué */ }
@@ -17,15 +19,22 @@ export function logoImg(domain) {
   if (!on || !domain) return '';
   const s = seen[domain];
   if (typeof s === 'number' && Date.now() - s < RETRY) return ''; // pas de logo connu pour ce site
-  return html`<img class="lg ${s === 'h' ? 'ok hd' : s === 'l' ? 'ok' : ''}" data-d="${domain}" src="${raw(URL_ + domain)}" alt="" decoding="async" referrerpolicy="no-referrer">`;
+  const known = /^[hl][01]$/.test(s || '') ? s : '', n = known ? +known[1] : 0;
+  return html`<img class="lg ${known ? (known[0] === 'h' ? 'ok hd' : 'ok') : ''}" data-d="${domain}" data-n="${n}" src="${raw(source(domain, n))}" alt="" decoding="async" loading="lazy" referrerpolicy="no-referrer">`;
 }
 const remember = (d, v) => { if (seen[d] === v) return; seen[d] = v; try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* sans importance */ } };
 document.addEventListener('load', e => {
   const t = e.target;
   if (!t.classList?.contains('lg')) return;
-  // Une marque inconnue renvoie un petit globe de 16 pixels : on garde alors l'icône de la catégorie.
-  if (t.naturalWidth < 24) { remember(t.dataset.d, Date.now()); t.remove(); return; }
+  const { d, n } = t.dataset;
+  // Une marque inconnue renvoie un petit globe de 16 pixels : on tente l'autre adresse, puis on garde l'icône.
+  if (t.naturalWidth < 24) { retry(t, true); return; }
   const hd = t.naturalWidth >= 96;
-  t.classList.add('ok'); t.classList.toggle('hd', hd); remember(t.dataset.d, hd ? 'h' : 'l');
+  t.classList.add('ok'); t.classList.toggle('hd', hd); remember(d, (hd ? 'h' : 'l') + n);
 }, true);
-document.addEventListener('error', e => { if (e.target.classList?.contains('lg')) e.target.remove(); }, true);
+document.addEventListener('error', e => { if (e.target.classList?.contains('lg')) retry(e.target, navigator.onLine); }, true);
+function retry(t, sure) {
+  if (t.dataset.n === '0') { t.dataset.n = '1'; t.classList.remove('ok', 'hd'); t.src = source(t.dataset.d, 1); return; }
+  if (sure) remember(t.dataset.d, Date.now()); // hors connexion, on réessaiera la prochaine fois
+  t.remove();
+}

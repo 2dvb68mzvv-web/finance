@@ -1,5 +1,5 @@
 // Hors connexion : réseau d'abord (3 s maximum), sinon la dernière version gardée.
-const CACHE = 'reste-2.0.0';
+const CACHE = 'reste-2.0.1';
 const LOGOS = 'logos-reste';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/inter-latin.woff2', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   ...['app', 'brands', 'categories', 'charts', 'compat', 'dates', 'demo', 'forms', 'icons', 'ics', 'importers', 'logos', 'model', 'money', 'pdf', 'pdf-worker', 'state', 'statement-pdf', 'store', 'ui', 'views'].map(f => `js/${f}.js`)];
