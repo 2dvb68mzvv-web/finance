@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+# Jamais de données personnelles dans le dépôt
+reste-sauvegarde-*.json
+*.csv
+*.ofx

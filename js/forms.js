@@ -1,0 +1,428 @@
+// Feuilles de saisie et de détail.
+import { P, S, update, isLocked, setLock, unlock, wipe, replaceAll, backup, readBackup, oldFinance2 } from './store.js';
+import * as M from './model.js';
+import * as D from './dates.js';
+import { FREQS, uid } from './model.js';
+import { guessCategory, listFor, catOf } from './categories.js';
+import { parseAmount, toInput, CURRENCIES, money } from './money.js';
+import { decode, parseStatement, detectRecurring, toItem, toOnce, parseBulk, isFinance2, fromFinance2 } from './importers.js';
+import { buildIcs } from './ics.js';
+import { html, icon, raw, $, $$, on, sheet, closeSheet, field, options, check, confirmSheet, toast, deliver, pickFile, render } from './ui.js';
+import { U, eur, amt, signedAmt, tile, catIcon } from './state.js';
+
+const blank = (type, freq, start) => ({ id: uid(), type, name: '', cat: guessCategory('', type), freq, start, end: null, count: null, prices: [{ from: null, amount: null }], split: 1, rate: 1, at: Date.now() });
+const foot = (label, extra) => html`<div class="foot"><p class="err" role="alert"></p>${extra || ''}<button class="btn p w">${label}</button></div>`;
+const REGULAR = ['logement', 'energie', 'telecom', 'assurance', 'credit', 'streaming', 'musique', 'tech', 'sport', 'epargne', 'salaire', 'aides', 'locatif'];
+const findItem = id => P().items.find(i => i.id === id);
+
+/* ---------- Mouvement ---------- */
+
+export function itemForm(item, isNew) {
+  const p = P(), t = D.today(), recurring = item.freq !== 'once';
+  let autoCat = isNew, autoFreq = isNew && !recurring, usual = recurring ? item.freq : 'monthly', cur = item.cur || p.currency, logo = item.logo || null;
+  const oldPrice = item.prices[0].amount == null ? null : M.priceAt(item, t < item.start ? item.start : t);
+  const seg = (name, list, val) => html`<div class="seg" role="group">${list.map(([v, n]) => html`<button type="button" data-seg="${name}" data-v="${v}" aria-pressed="${String(v === val)}">${n}</button>`)}</div><input type="hidden" name="${name}" value="${val}">`;
+  const f = sheet(isNew ? 'Nouveau mouvement' : 'Modifier', html`
+    ${seg('type', [['out', 'Dépense'], ['in', 'Revenu']], item.type)}
+    ${field('Nom', html`<input name="name" value="${item.name}" maxlength="80" autocomplete="off" autocapitalize="sentences" placeholder="Loyer, Netflix, courses…">`)}
+    <div class="g3 amount">${field('Montant', html`<input name="amount" inputmode="decimal" value="${toInput(oldPrice)}" placeholder="0,00" autocomplete="off">`)}<label class="f"><span>Devise</span><select name="cur" style="min-height:58px">${options(Object.keys(CURRENCIES).map(k => [k, k]), cur)}</select></label></div>
+    <div id="ratebox" hidden>${field('Taux de change', html`<input name="rate" inputmode="decimal" value="${String(item.rate || 1).replace('.', ',')}">`, 'Taux du jour, modifiable.')}</div>
+    <div class="f">${seg('once', [['', 'Régulier'], ['1', 'Une seule fois']], recurring ? '' : '1')}</div>
+    <div class="g2"><div id="freqbox">${field('Fréquence', html`<select name="freq">${options(Object.entries(FREQS).filter(([k]) => k !== 'once').map(([k, x]) => [k, x.name]), usual)}</select>`)}</div><div>${html`<label class="f"><span id="datelabel">Date</span><input type="date" name="start" value="${item.start}" required></label>`}</div></div>
+    ${field('Catégorie', html`<select name="cat"></select>`)}
+    ${isNew || !recurring ? '' : html`<div id="sincebox" hidden>${field('Le nouveau montant s’applique', html`<select name="since"><option value="now">À partir de la prochaine échéance</option><option value="month">Dès le début de ce mois</option><option value="all">Depuis le début (correction)</option></select>`, 'Les mois passés gardent leur ancien prix.')}</div>`}
+    <p class="preview amt" id="preview"></p>
+    <details class="more" ${!isNew && (item.end || item.count || item.split > 1 || item.trial || item.commit || item.note || item.use) ? raw('open') : ''}><summary>${icon('next')}Plus d'options</summary>
+      <div id="recopts"><div class="g2">${field('Se termine', html`<select name="endmode">${options([['', 'Jamais'], ['date', 'À une date'], ['count', 'Après N paiements']], item.count ? 'count' : item.end ? 'date' : '')}</select>`)}<div id="endbox"></div></div>
+      ${check('trial', 'Essai gratuit en cours', item.trial, 'La date ci-dessus est celle du premier paiement')}
+      <div class="g2">${field('Fin d’engagement', html`<input type="date" name="commit" value="${item.commit || ''}">`)}${field('Mon avis', html`<select name="use">${options([['', 'Pas d’avis'], ['must', 'Indispensable'], ['ok', 'Utile'], ['review', 'À revoir']], item.use || '')}</select>`)}</div></div>
+      ${field('Partagé entre', html`<select name="split">${options([1, 2, 3, 4, 5, 6].map(n => [n, n === 1 ? 'Moi seul' : `${n} personnes`]), item.split || 1)}</select>`, 'Seule ta part compte dans le budget.')}
+      ${field('Note', html`<input name="note" value="${item.note || ''}" maxlength="200" placeholder="N° de contrat, moyen de paiement…">`)}
+      <div class="f"><span>Image</span><div class="acts" id="logobox"></div></div>
+    </details>
+    ${foot('Enregistrer', isNew ? html`<button class="btn w" value="more">Enregistrer et en ajouter un autre</button>` : '')}`, { onSubmit: save });
+
+  const v = n => f.elements[n].value;
+  const cats = () => render(f.elements.cat, html`${options(listFor(p, v('type')).map(c => [c.id, c.name]), item.cat)}`);
+  const drawLogo = () => render($('#logobox', f), html`${logo ? html`<span class="tile l"><img src="${logo}" alt=""></span>` : ''}<button type="button" class="btn" id="pic">${icon('image')}${logo ? 'Changer' : 'Choisir une photo'}</button>${logo ? html`<button type="button" class="btn t" id="nopic">Retirer</button>` : ''}`);
+  const endBox = () => { const m = v('endmode'); render($('#endbox', f), m === 'date' ? field('Dernière date', html`<input type="date" name="end" value="${item.end || ''}">`) : m === 'count' ? field('Nombre total', html`<input name="count" inputmode="numeric" value="${item.count || ''}" placeholder="10">`) : ''); };
+  function sync() {
+    const out = v('type') === 'out', once = v('once') === '1', amount = parseAmount(v('amount'));
+    $('#freqbox', f).hidden = $('#recopts', f).hidden = once;
+    $('#datelabel', f).textContent = once ? 'Date' : isNew ? (out ? 'Premier paiement' : 'Premier versement') : 'Depuis le';
+    if ($('#sincebox', f)) $('#sincebox', f).hidden = once || amount == null || Math.abs(amount) === oldPrice;
+    const foreign = v('cur') !== p.currency;
+    $('#ratebox', f).hidden = !foreign;
+    if (foreign) $('#ratebox small', f).textContent = `1 ${v('cur')} vaut ce montant en ${p.currency}.`;
+    let text = '';
+    if (amount && v('start')) {
+      const d = draft(), part = foreign || d.split > 1 ? ` (${eur(M.currentPrice(d))} pour toi)` : '';
+      if (once) text = part ? `Compté${part}` : '';
+      else { const n = M.nextOccurrence({ ...p, marks: {} }, d); text = `${n ? `Prochain le ${D.fmtDay(n.date)}. ` : ''}${eur(M.yearlyCost(d))} par an${d.freq === 'monthly' ? '' : `, soit ${eur(M.monthlyCost(d))} par mois`}${part}.`; }
+    }
+    render($('#preview', f), html`${text}`);
+  }
+  function draft() {
+    const once = v('once') === '1', m = v('endmode'), amount = Math.abs(parseAmount(v('amount')) || 0);
+    return {
+      ...item, type: v('type'), name: v('name').trim(), cat: v('cat'), freq: once ? 'once' : v('freq'), start: v('start'), prices: [{ from: null, amount }],
+      end: !once && m === 'date' ? f.elements.end?.value || null : null, count: !once && m === 'count' ? parseInt(f.elements.count?.value, 10) || null : null,
+      trial: !once && f.elements.trial.checked, commit: once ? null : v('commit') || null, use: once ? '' : v('use'), split: +v('split'), note: v('note').trim(), logo,
+      cur: v('cur'), rate: v('cur') === p.currency ? 1 : parseFloat(v('rate').replace(',', '.')) || 1,
+    };
+  }
+  function save(_, btn) {
+    const amount = parseAmount(v('amount')), d = draft();
+    if (!d.name) return 'Donne un nom à ce mouvement.';
+    if (!amount) return 'Indique un montant, par exemple 29,99.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.start)) return 'Choisis une date.';
+    if (v('endmode') === 'date' && d.freq !== 'once' && (!d.end || d.end < d.start)) return 'La date de fin doit être après la première date.';
+    if (v('endmode') === 'count' && d.freq !== 'once' && !(d.count > 0 && d.count < 1000)) return 'Indique le nombre total de paiements.';
+    if (!isNew && d.freq !== 'once' && recurring) {
+      // Le prix change, le passé reste : on ajoute une ligne à l'historique.
+      const same = Math.abs(amount) === oldPrice, next = M.nextOccurrence({ ...p, marks: {}, weekendShift: false }, { ...d, pauses: [] });
+      d.prices = same ? item.prices : M.changePrice(item, Math.abs(amount), v('since') === 'all' ? null : v('since') === 'month' ? D.firstDay(D.monthOf(t)) : next?.date || t).prices;
+    }
+    const undo = update(q => { const i = q.items.findIndex(x => x.id === d.id); if (i < 0) q.items.push(d); else q.items[i] = d; });
+    toast(isNew ? `${d.name} ajouté` : `${d.name} modifié`, undo);
+    if (btn?.value === 'more') { itemForm(blank(d.type, d.freq, d.start), true); return false; }
+  }
+  f.addEventListener('click', e => {
+    const b = e.target.closest('[data-seg]');
+    if (b?.dataset.seg === 'once') autoFreq = false;
+    if (b) { f.elements[b.dataset.seg].value = b.dataset.v; $$(`[data-seg=${b.dataset.seg}]`, f).forEach(x => x.setAttribute('aria-pressed', x === b)); if (b.dataset.seg === 'type') { item = { ...item, cat: guessCategory(v('name'), b.dataset.v) }; cats(); } sync(); }
+    if (e.target.closest('#pic')) pickFile('image/*', async file => { try { logo = await thumb(file); drawLogo(); } catch { $('.err', f).textContent = 'Cette image ne peut pas être lue.'; } });
+    if (e.target.closest('#nopic')) { logo = null; drawLogo(); }
+  });
+  f.addEventListener('input', e => {
+    if (e.target.name === 'cat') autoCat = false;
+    if (e.target.name === 'name' && autoCat) f.elements.cat.value = guessCategory(v('name'), v('type'));
+    // « Netflix » ou « Loyer » : on passe de soi-même en paiement régulier.
+    if (e.target.name === 'name' && autoFreq) { const r = REGULAR.includes(guessCategory(v('name'), v('type'))) ? '' : '1'; f.elements.once.value = r; $$('[data-seg=once]', f).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === r))); }
+    if (e.target.name === 'endmode') endBox();
+    if (e.target.name === 'cur') { const c = v('cur'); if (c !== p.currency) rate(c, p.currency).then(r => { if (r && v('cur') === c) { f.elements.rate.value = String(r).replace('.', ','); sync(); } }); }
+    sync();
+  });
+  cats(); endBox(); drawLogo(); sync();
+  if (isNew) f.elements.name.focus({ preventScroll: true });
+}
+
+async function thumb(file) {
+  const img = await createImageBitmap(file), c = document.createElement('canvas'), n = 112, k = Math.min(img.width, img.height);
+  c.width = c.height = n;
+  c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, n, n);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+/** Taux du jour (service gratuit, sans clé). Sans réseau, la personne le saisit. */
+async function rate(from, to) {
+  try { const r = await fetch(`https://open.er-api.com/v6/latest/${from}`, { signal: AbortSignal.timeout?.(5000) }); const d = await r.json(); return d.rates?.[to] ? +d.rates[to].toFixed(5) : null; } catch { return null; }
+}
+
+on('add', el => {
+  const t = D.today(), start = el.dataset.date || (U.tab === 'mois' && U.day) || t;
+  const few = P().items.filter(i => i.freq !== 'once').length < 3;
+  const freq = el.dataset.freq || (U.tab === 'charges' || few ? 'monthly' : 'once');
+  itemForm(blank(U.tab === 'charges' ? U.type : 'out', freq, start), true);
+});
+
+/* ---------- Détail d'une charge ---------- */
+
+on('item', el => itemView(el.dataset.id));
+function itemView(id) {
+  const p = P(), i = findItem(id), t = D.today();
+  if (!i) return;
+  const g = M.progress(p, i, t), paused = M.isPaused(i, t), ended = M.isEnded(i, t), f = FREQS[i.freq];
+  const next = ended ? [] : M.occurrences({ ...p, items: [i], debts: [], goals: [] }, t, D.addDays(t, 1100)).slice(0, 3);
+  const kv = (a, b) => (b ? html`<div class="kv"><span>${a}</span><b>${b}</b></div>` : '');
+  sheet(i.name, html`
+    <div style="display:flex;gap:14px;align-items:center">${tile(i, 'l')}<div><p class="big amt">${eur(M.currentPrice(i, t))}</p><p class="muted">${f.name}${i.split > 1 ? `, ta part sur ${eur(Math.round(M.priceAt(i, t) * (i.rate || 1)))}` : ''}${paused ? ', en pause' : ended ? ', terminé' : ''}</p></div></div>
+    <dl class="facts"><div><dt>Par mois</dt><dd class="amt">${eur(M.monthlyCost(i, t))}</dd></div><div><dt>Par an</dt><dd class="amt">${eur(M.yearlyCost(i, t))}</dd></div><div><dt>${i.type === 'in' ? 'Déjà reçu' : 'Déjà payé'}</dt><dd class="amt">${eur(g.paid)}</dd></div></dl>
+    ${kv('Catégorie', catOf(p, i.cat).name)}${kv('Prochaines dates', next.map(o => D.fmtShort(o.date)).join(', '))}${kv(i.type === 'in' ? 'Reçu depuis' : 'Payé depuis', i.start <= t ? D.fmtFull(i.start) : '')}
+    ${g.left != null && !ended ? kv('Reste à payer', `${eur(g.left)} en ${g.timesLeft} fois`) : ''}${kv('Dernière échéance', M.lastDate(i) ? D.fmtFull(M.lastDate(i)) : '')}
+    ${kv('Fin d’engagement', i.commit ? D.fmtFull(i.commit) : '')}${kv('Montant d’origine', i.cur && i.cur !== p.currency ? `${money(i.cur)(M.priceAt(i, t))} au taux de ${String(i.rate).replace('.', ',')}` : '')}${kv('Note', i.note)}
+    ${i.prices.length > 1 ? html`<h3 style="margin-top:16px">Historique du prix</h3>${i.prices.map(x => kv(x.from ? `Depuis le ${D.fmtFull(x.from)}` : 'Au départ', eur(M.myShare(i, x.amount)))).reverse()}` : ''}
+    <div class="acts two" style="margin-top:18px"><button type="button" class="btn p" data-do="itemedit" data-id="${id}">${icon('edit')}Modifier</button>${ended ? '' : html`<button type="button" class="btn" data-do="itempause" data-id="${id}">${icon(paused ? 'play' : 'pause')}${paused ? 'Reprendre' : 'Pause'}</button>`}</div>
+    <div class="acts two" style="margin-top:10px">${ended || i.type === 'in' ? '' : html`<button type="button" class="btn" data-do="itemend" data-id="${id}">${icon('check')}J'ai résilié</button>`}<button type="button" class="btn d" data-do="itemdel" data-id="${id}">${icon('trash')}Supprimer</button></div>
+    <p class="muted small" style="margin-top:12px">Résilier garde l'historique. Supprimer l'efface aussi des mois passés.</p>`);
+}
+on('itemedit', el => itemForm(findItem(el.dataset.id), false));
+on('itempause', el => {
+  const t = D.today(), id = el.dataset.id, was = M.isPaused(findItem(id), t);
+  const undo = update(p => { const i = p.items.find(x => x.id === id); if (was) i.pauses = i.pauses.map(x => (x.from <= t && (!x.to || x.to > t) ? { ...x, to: t } : x)).filter(x => x.from !== x.to); else i.pauses = [...(i.pauses || []), { from: t, to: null }]; });
+  closeSheet(); toast(was ? 'Reprise enregistrée' : 'Mis en pause', undo);
+});
+on('itemend', el => {
+  const t = D.today(), i = findItem(el.dataset.id), o = M.nextOccurrence({ ...P(), marks: {}, weekendShift: false }, i, t);
+  sheet(`Résilier ${i.name}`, html`<p class="muted">Tu économiseras ${eur(M.yearlyCost(i, t))} par an.</p>${field('Dernier jour du contrat', html`<input type="date" name="end" value="${t}">`, o ? `Prochain prélèvement prévu le ${D.fmtDay(o.date)}. Il sera compté si ta date est après.` : '')}${foot('Enregistrer la résiliation')}`, {
+    onSubmit: f => { const end = f.elements.end.value; if (!end) return 'Choisis une date.'; const undo = update(p => { const x = p.items.find(y => y.id === i.id); x.end = end < x.start ? x.start : end; if (end < x.start) x.pauses = [{ from: x.start, to: null }]; x.count = null; }); toast(`${i.name} résilié`, undo); },
+  });
+});
+const remove = (id, name) => { const undo = update(p => { p.items = p.items.filter(i => i.id !== id); for (const k in p.marks) if (k.startsWith(id + '|')) delete p.marks[k]; }); closeSheet(); toast(`${name} supprimé`, undo); };
+on('itemdel', el => remove(el.dataset.id, findItem(el.dataset.id).name));
+
+/* ---------- Une échéance précise ---------- */
+
+on('occ', el => {
+  const o = M.occurrences(P(), el.dataset.date, el.dataset.date, { withSkipped: true }).find(x => x.key === el.dataset.key);
+  if (!o) return;
+  if (o.kind === 'debt') return debtView(o.debt.id);
+  if (o.kind === 'goal') return goalView(o.goal.id);
+  if (o.kind === 'once') {
+    return sheet(o.name, html`<div style="display:flex;gap:14px;align-items:center">${tile(o.item, 'l')}<div><p class="big">${signedAmt(o)}</p><p class="muted">${catOf(P(), o.cat).name}, ${D.fmtFull(o.date)}</p></div></div>${o.item.note ? html`<p style="margin-top:12px">${o.item.note}</p>` : ''}
+      <div class="acts two" style="margin-top:18px"><button type="button" class="btn p" data-do="itemedit" data-id="${o.item.id}">${icon('edit')}Modifier</button><button type="button" class="btn d" data-do="itemdel" data-id="${o.item.id}">${icon('trash')}Supprimer</button></div>`);
+  }
+  const f = sheet(o.name, html`<p class="muted">Échéance du ${D.fmtFull(o.nominal)}. Ces changements ne touchent que cette fois-ci.</p>
+    <div class="g2">${field('Montant réel', html`<input name="amount" inputmode="decimal" value="${toInput(o.amount)}">`)}${field('Date réelle', html`<input type="date" name="date" value="${o.date}">`)}</div>
+    ${check('skip', o.type === 'in' ? 'Pas reçu cette fois' : 'Pas prélevé cette fois', o.skip)}
+    ${foot('Enregistrer', html`<button type="button" class="btn w" data-do="item" data-id="${o.item.id}">Voir ${o.type === 'in' ? 'le revenu' : 'la charge'}</button>`)}`, {
+    onSubmit: () => {
+      const a = parseAmount(f.elements.amount.value), date = f.elements.date.value, skip = f.elements.skip.checked;
+      if (a == null) return 'Indique un montant.';
+      if (!date) return 'Choisis une date.';
+      const usual = M.myShare(o.item, M.priceAt(o.item, o.nominal)), plainDate = M.occurrences({ ...P(), marks: {}, items: [o.item], debts: [], goals: [] }, D.addDays(o.nominal, 0), D.addDays(o.nominal, 2)).find(x => x.key === o.key)?.date;
+      const m = { ...(skip ? { skip: true } : {}), ...(Math.abs(a) !== usual ? { amount: Math.abs(a) } : {}), ...(date !== plainDate ? { date } : {}) };
+      const undo = update(p => { if (Object.keys(m).length) p.marks[o.key] = m; else delete p.marks[o.key]; });
+      toast('Échéance mise à jour', undo);
+    },
+  });
+});
+
+/* ---------- Solde ---------- */
+
+on('anchor', () => {
+  const p = P(), t = D.today(), guess = d => { const b = M.dailyBalance(p, d, d).days[0].balance; return M.hasBalance(p) ? b : null; };
+  const f = sheet('Solde de ton compte', html`<p class="muted">Recopie le solde affiché par ta banque. Les prévisions repartent de là, et les relevés précédents sont gardés.</p>
+    <div class="amount">${field('Solde', html`<input name="amount" inputmode="text" value="" placeholder="${guess(t) != null ? toInput(guess(t)) : '450,00'}" autocomplete="off">`, 'Mets un signe moins si tu es à découvert.')}</div>
+    ${field('Relevé le', html`<input type="date" name="date" value="${t}" max="${t}">`)}
+    ${check('inc', 'Les mouvements de ce jour sont déjà passés', true)}<div id="gap" hidden></div>${foot('Enregistrer le solde')}`, {
+    onSubmit: () => {
+      const amount = parseAmount(f.elements.amount.value), date = f.elements.date.value, at = Date.now();
+      if (amount == null) return 'Indique un solde, par exemple 450 ou −20.';
+      if (!date) return 'Choisis une date.';
+      if (date > t) return 'Le relevé ne peut pas être dans le futur.';
+      const g = f.elements.gap?.checked ? gap() : 0;
+      toast('Solde enregistré', update(q => {
+        if (g) q.items.push({ ...blank(g < 0 ? 'out' : 'in', 'once', date), name: g < 0 ? 'Dépenses non notées' : 'Rentrées non notées', cat: g < 0 ? 'autre' : 'autre-revenu', prices: [{ from: null, amount: Math.abs(g) }], at: at - 1 });
+        M.addAnchor(q, { amount, date, at, includesToday: f.elements.inc.checked });
+      }));
+    },
+  });
+  // Comparer avec la prévision fait ressortir ce qui n'a pas été noté.
+  const gap = () => { const a = parseAmount(f.elements.amount.value), g = f.elements.date.value ? guess(f.elements.date.value) : null; return a == null || g == null ? 0 : a - g; };
+  f.addEventListener('input', e => {
+    if (e.target.name === 'gap') return;
+    const g = gap(), box = $('#gap', f), d = f.elements.date.value;
+    box.hidden = Math.abs(g) < 100;
+    if (!box.hidden) render(box, html`<p class="preview amt">L'app prévoyait ${eur(guess(d))}, soit ${eur(Math.abs(g))} ${g < 0 ? 'de moins sur ton compte' : 'de plus sur ton compte'}.</p>${check('gap', g < 0 ? 'Noter cet écart comme dépense' : 'Noter cet écart comme revenu', false, 'Pour que tes statistiques restent justes')}`);
+  });
+});
+
+/* ---------- Enveloppes, objectifs, dettes ---------- */
+
+on('env', el => {
+  const p = P(), c = el.dataset.c, list = listFor(p, 'out').filter(x => x.id !== 'epargne' && (x.id === c || !p.budgets[x.id]));
+  sheet(c ? `Enveloppe ${catOf(p, c).name}` : 'Nouvelle enveloppe', html`${c ? '' : field('Catégorie', html`<select name="cat">${options(list.map(x => [x.id, x.name]), 'courses')}</select>`)}${field('Limite par mois', html`<input name="amount" inputmode="decimal" value="${toInput(p.budgets[c])}" placeholder="250">`)}${foot('Enregistrer', c ? html`<button class="btn w d" value="del">Supprimer l'enveloppe</button>` : '')}`, {
+    onSubmit: (f, b) => {
+      const id = c || f.elements.cat.value;
+      if (b?.value === 'del') return void toast('Enveloppe supprimée', update(q => { delete q.budgets[id]; }));
+      const a = parseAmount(f.elements.amount.value);
+      if (!(a > 0)) return 'Indique une limite, par exemple 250.';
+      toast('Enveloppe enregistrée', update(q => { q.budgets[id] = a; }));
+    },
+  });
+});
+
+on('goal', el => goalForm(el.dataset.id));
+function goalForm(id) {
+  const p = P(), g = p.goals.find(x => x.id === id), link = g && p.items.find(i => i.goal === g.id), t = D.today();
+  sheet(g ? 'Modifier l’objectif' : 'Nouvel objectif', html`${field('Nom', html`<input name="name" value="${g?.name}" maxlength="60" placeholder="Vacances, voiture…">`)}
+    <div class="g2">${field('Montant visé', html`<input name="target" inputmode="decimal" value="${toInput(g?.target)}" placeholder="1 500">`)}${field('Déjà de côté', html`<input name="initial" inputmode="decimal" value="${toInput(g?.initial || null)}" placeholder="0">`)}</div>
+    ${field('Pour le (facultatif)', html`<input type="date" name="deadline" value="${g?.deadline || ''}">`)}
+    <div class="g2">${field('Versement par mois', html`<input name="monthly" inputmode="decimal" value="${link ? toInput(M.priceAt(link, t)) : ''}" placeholder="0">`)}${field('Le', html`<input name="day" inputmode="numeric" maxlength="2" value="${link ? D.parts(link.start)[2] : ''}" placeholder="1 à 31">`)}</div><p class="muted small" style="margin-top:6px">Le versement s'ajoute à tes mouvements réguliers, en épargne.</p>
+    ${foot('Enregistrer', g ? html`<button class="btn w d" value="del">Supprimer l'objectif</button>` : '')}`, {
+    onSubmit: (f, b) => {
+      if (b?.value === 'del') return void toast('Objectif supprimé', update(q => { q.goals = q.goals.filter(x => x.id !== g.id); q.items = q.items.filter(i => i.goal !== g.id); }));
+      const name = f.elements.name.value.trim(), target = parseAmount(f.elements.target.value), initial = parseAmount(f.elements.initial.value) || 0, monthly = parseAmount(f.elements.monthly.value) || 0, day = parseInt(f.elements.day.value, 10) || 1;
+      if (!name) return 'Donne un nom à cet objectif.';
+      if (!(target > 0)) return 'Indique le montant visé.';
+      if (day < 1 || day > 31) return 'Le jour doit être entre 1 et 31.';
+      const gid = g?.id || uid();
+      toast('Objectif enregistré', update(q => {
+        const n = { ...(g || { deposits: [] }), id: gid, name, target, initial, deadline: f.elements.deadline.value || null };
+        const k = q.goals.findIndex(x => x.id === gid); if (k < 0) q.goals.push(n); else q.goals[k] = n;
+        const it = q.items.find(i => i.goal === gid);
+        if (!monthly) { q.items = q.items.filter(i => i.goal !== gid || M.progress(q, i, t).times).map(i => (i.goal === gid && !i.end ? { ...i, end: t } : i)); return; }
+        const same = it && D.parts(it.start)[2] === day && !it.end;
+        if (same) { Object.assign(it, { name: `Vers ${name}` }, M.priceAt(it, t) === monthly ? {} : { prices: M.changePrice(it, monthly, M.nextOccurrence({ ...q, marks: {} }, it, t)?.nominal).prices }); return; }
+        if (it) it.end = it.start > t ? it.start : t;
+        const ym = D.monthOf(t); let start = `${ym}-${String(Math.min(day, D.daysInMonth(ym))).padStart(2, '0')}`; if (start <= t) start = D.shiftMonths(`${ym}-${String(Math.min(day, D.daysInMonth(ym))).padStart(2, '0')}`, 1);
+        q.items.push({ ...blank('out', 'monthly', start), name: `Vers ${name}`, cat: 'epargne', goal: gid, prices: [{ from: null, amount: monthly }] });
+      }));
+    },
+  });
+}
+on('goalview', el => goalView(el.dataset.id));
+function goalView(id) {
+  const p = P(), g = p.goals.find(x => x.id === id), x = M.goalState(p, g);
+  sheet(g.name, html`<p class="big amt">${eur(x.saved)}</p><p class="muted amt">sur ${eur(g.target)}</p><div class="meter" style="--k:var(--k3);margin:14px 0"><i style="width:${raw(x.ratio * 100)}%"></i></div>
+    <p>${x.missing ? (x.eta ? `Avec ${eur(x.monthly)} par mois, tu y arrives vers ${D.fmtMonth(x.eta).toLowerCase()}.` : `Il manque ${eur(x.missing)}.`) : 'Objectif atteint, bravo.'} ${x.needed ? `Pour être prêt le ${D.fmtFull(g.deadline)}, il faut ${eur(x.needed)} par mois.` : ''}</p>
+    <div class="g2">${field('Montant', html`<input name="amount" inputmode="decimal" placeholder="50">`)}${field('Date', html`<input type="date" name="date" value="${D.today()}">`)}</div>
+    <p class="err" role="alert"></p><div class="acts two" style="margin-top:14px"><button class="btn p" value="in">Verser</button><button class="btn" value="out">Retirer</button></div>
+    ${(g.deposits || []).length ? html`<h3 style="margin-top:20px">Versements manuels</h3>${[...g.deposits].sort((a, b) => b.date.localeCompare(a.date)).map(d => html`<div class="kv" style="align-items:center"><span>${D.fmtFull(d.date)}</span><b class="num amt" style="margin-left:auto">${eur(d.amount)}</b><button type="button" class="ib" data-do="depdel" data-g="${id}" data-id="${d.id}" aria-label="Supprimer ce versement">${icon('trash')}</button></div>`)}` : ''}
+    <button type="button" class="btn t" style="margin-top:10px;padding:0" data-do="goal" data-id="${id}">${icon('edit')}Modifier l'objectif</button>`, {
+    onSubmit: (f, b) => {
+      const a = parseAmount(f.elements.amount.value), date = f.elements.date.value, out = b?.value === 'out';
+      if (!(a > 0)) return 'Indique un montant, par exemple 50.';
+      if (!date) return 'Choisis une date.';
+      if (out && a > x.saved) return `Tu n'as que ${eur(x.saved)} de côté.`;
+      toast(out ? 'Retrait enregistré' : 'Versement enregistré', update(q => { q.goals.find(y => y.id === id).deposits.push({ id: uid(), amount: out ? -a : a, date, at: Date.now() }); }));
+    },
+  });
+}
+on('depdel', el => { const undo = update(p => { const g = p.goals.find(x => x.id === el.dataset.g); g.deposits = g.deposits.filter(d => d.id !== el.dataset.id); }); closeSheet(); toast('Versement supprimé', undo); });
+
+on('debt', el => debtForm(el.dataset.id));
+function debtForm(id) {
+  const d = P().debts.find(x => x.id === id);
+  sheet(d ? 'Modifier' : 'Dette ou prêt', html`${field('Sens', html`<select name="kind" ${d?.payments.length ? raw('disabled') : ''}>${options([['owe', 'Je dois de l’argent'], ['owed', 'On me doit de l’argent']], d?.kind || 'owe')}</select>`)}
+    ${field('Avec qui', html`<input name="name" value="${d?.name}" maxlength="60" placeholder="Prénom ou organisme">`)}<div class="g2">${field('Montant total', html`<input name="amount" inputmode="decimal" value="${toInput(d?.amount)}" placeholder="120">`)}${field('Date limite', html`<input type="date" name="date" value="${d?.date || ''}">`)}</div>
+    ${field('Note', html`<input name="note" value="${d?.note}" maxlength="200">`)}${foot('Enregistrer', d ? html`<button class="btn w d" value="del">Supprimer avec ses remboursements</button>` : '')}`, {
+    onSubmit: (f, b) => {
+      if (b?.value === 'del') return void toast('Dette supprimée', update(p => { p.debts = p.debts.filter(x => x.id !== id); }));
+      const name = f.elements.name.value.trim(), amount = parseAmount(f.elements.amount.value);
+      if (!name) return 'Indique avec qui.';
+      if (!(amount > 0)) return 'Indique le montant.';
+      if (d && amount < M.sum(d.payments, x => x.amount)) return 'Ce montant est plus petit que ce qui a déjà été remboursé.';
+      toast('Enregistré', update(p => { const n = { ...(d || { id: uid(), payments: [] }), name, amount, kind: d?.payments.length ? d.kind : f.elements.kind.value, date: f.elements.date.value || null, note: f.elements.note.value.trim() }; const k = p.debts.findIndex(x => x.id === n.id); if (k < 0) p.debts.push(n); else p.debts[k] = n; }));
+    },
+  });
+}
+on('debtview', el => debtView(el.dataset.id));
+function debtView(id) {
+  const d = P().debts.find(x => x.id === id), left = M.debtLeft(d), owe = d.kind === 'owe';
+  sheet(owe ? `À rendre à ${d.name}` : `${d.name} te doit`, html`<p class="big amt">${eur(left)}</p><p class="muted amt">reste sur ${eur(d.amount)}${d.date ? `, pour le ${D.fmtFull(d.date)}` : ''}</p>${d.note ? html`<p style="margin-top:8px">${d.note}</p>` : ''}
+    ${left ? html`<div class="g2">${field('Remboursement', html`<input name="amount" inputmode="decimal" value="${toInput(left)}">`)}${field('Date', html`<input type="date" name="date" value="${D.today()}">`)}</div><p class="err" role="alert"></p><button class="btn p w" style="margin-top:14px">${owe ? 'J’ai remboursé' : 'On m’a remboursé'}</button><p class="muted small" style="margin-top:8px">Le montant est ${owe ? 'retiré de' : 'ajouté à'} ton solde à cette date.</p>` : ''}
+    ${d.payments.length ? html`<h3 style="margin-top:20px">Remboursements</h3>${[...d.payments].sort((a, b) => b.date.localeCompare(a.date)).map(x => html`<div class="kv" style="align-items:center"><span>${D.fmtFull(x.date)}</span><b class="num amt" style="margin-left:auto">${eur(x.amount)}</b><button type="button" class="ib" data-do="paydel" data-d="${id}" data-id="${x.id}" aria-label="Supprimer ce remboursement">${icon('trash')}</button></div>`)}` : ''}
+    <button type="button" class="btn t" style="margin-top:10px;padding:0" data-do="debt" data-id="${id}">${icon('edit')}Modifier</button>`, {
+    onSubmit: f => {
+      if (!left) return;
+      const a = parseAmount(f.elements.amount.value), date = f.elements.date.value;
+      if (!(a > 0) || a > left) return `Indique un montant entre 0 et ${eur(left)}.`;
+      if (!date) return 'Choisis une date.';
+      toast('Remboursement enregistré', update(p => { p.debts.find(x => x.id === id).payments.push({ id: uid(), amount: a, date, at: Date.now() }); }));
+    },
+  });
+}
+on('paydel', el => { const undo = update(p => { const d = p.debts.find(x => x.id === el.dataset.d); d.payments = d.payments.filter(x => x.id !== el.dataset.id); }); closeSheet(); toast('Remboursement supprimé', undo); });
+
+/* ---------- Saisie rapide ---------- */
+
+on('bulk', () => {
+  const f = sheet('Saisie rapide', html`<p class="muted">Une ligne par prélèvement : nom, montant, jour du mois. Ajoute « annuel » ou « trimestriel » si besoin, et « + » devant un revenu.</p>
+    <label class="f"><span class="sr">Tes prélèvements</span><textarea name="text" autocomplete="off" autocapitalize="sentences" placeholder="Loyer 650 5&#10;Forfait mobile 12,99 9&#10;Assurance auto 420 annuel le 16&#10;+ Salaire 1900 28"></textarea></label>
+    <div id="lines" aria-live="polite"></div>${foot('Ajouter')}`, {
+    onSubmit: () => {
+      const ok = parseBulk(f.elements.text.value).filter(l => l.ok).map(l => l.item);
+      if (!ok.length) return 'Aucune ligne complète. Exemple : Loyer 650 5';
+      toast(`${ok.length} mouvement${ok.length > 1 ? 's ajoutés' : ' ajouté'}`, update(p => { p.items.push(...ok); }));
+    },
+  });
+  f.elements.text.addEventListener('input', () => {
+    const l = parseBulk(f.elements.text.value), n = l.filter(x => x.ok).length;
+    render($('#lines', f), html`${l.map(x => (x.ok ? html`<div class="row" style="min-height:54px;padding:7px 0">${tile(x.item)}<span class="t"><b>${x.item.name}</b><span>${catOf(P(), x.item.cat).name}, ${FREQS[x.item.freq].short.toLowerCase()}${x.noDay ? ', jour non précisé : le 1er' : ` le ${D.parts(x.item.start)[2]}`}</span></span><span class="a">${signedAmt({ type: x.item.type, amount: x.item.prices[0].amount })}</span></div>` : html`<p class="muted" style="padding:9px 0">« ${x.line} » : ${x.error}</p>`))}`);
+    $('.foot .p', f).textContent = n ? `Ajouter ${n} mouvement${n > 1 ? 's' : ''}` : 'Ajouter';
+  });
+  f.elements.text.focus({ preventScroll: true });
+});
+
+/* ---------- Relevé bancaire ---------- */
+
+on('statement', () => sheet('Lire un relevé bancaire', html`<p>Télécharge ton relevé depuis le site de ta banque au format <b>CSV</b> ou <b>OFX</b>, de préférence sur 3 à 12 mois. L'app repère ce qui revient et te propose de l'ajouter.</p><p class="note" style="margin-top:14px">Le fichier est lu sur ton téléphone. Il n'est envoyé nulle part.</p><p class="err" role="alert"></p><div class="foot"><button type="button" class="btn p w" data-do="pickstatement">${icon('upload')}Choisir le fichier</button></div>`));
+on('pickstatement', () => pickFile('', async file => {
+  let txs = [];
+  try { txs = parseStatement(decode(await file.arrayBuffer())); } catch { /* traité juste après */ }
+  if (!txs.length) { const e = $('#sheet .err'); if (e) e.textContent = 'Aucune opération reconnue. Vérifie que le fichier est bien un CSV ou un OFX (pas un PDF ni un Excel).'; return; }
+  statementReview(txs);
+}));
+function statementReview(txs) {
+  const p = P(), known = new Set(p.items.map(i => i.src).filter(Boolean)), names = new Set(p.items.filter(i => i.freq !== 'once').map(i => i.type + i.name.toLowerCase()));
+  const { recurring, others } = detectRecurring(txs), fresh = others.map(toOnce).filter(i => !known.has(i.src));
+  const items = recurring.map(r => ({ r, item: toItem(r), dup: names.has(r.type + r.name.toLowerCase()) }));
+  const f = sheet(`${txs.length} opérations lues`, html`<p class="muted">Du ${D.fmtFull(txs[0].date)} au ${D.fmtFull(txs.at(-1).date)}.</p>
+    ${items.length ? html`<h3 style="margin-top:16px">Ce qui revient régulièrement</h3>${items.map(({ r, item, dup }, k) => html`<label class="row" style="cursor:pointer"><input type="checkbox" name="r${k}" ${r.sure && !dup ? raw('checked') : ''}>${tile(item)}<span class="t"><b>${item.name}</b><span>${FREQS[item.freq].short}, vu ${r.txs.length} fois${dup ? ', déjà dans tes charges' : ''}</span></span><span class="a">${signedAmt({ type: item.type, amount: r.amount })}</span></label>`)}` : html`<p style="margin-top:14px">Rien de régulier repéré. Un relevé sur 3 mois ou plus donne de meilleurs résultats.</p>`}
+    ${fresh.length ? check('others', `Ajouter aussi les ${fresh.length} autres opérations`, false, 'Comme dépenses et revenus ponctuels, classés par catégorie') : ''}${foot('Ajouter la sélection')}`, {
+    onSubmit: () => {
+      const chosen = items.filter((_, k) => f.elements['r' + k]?.checked), skipped = items.filter((_, k) => !f.elements['r' + k]?.checked && !items[k].dup);
+      const add = chosen.map(x => x.item);
+      if (f.elements.others?.checked) add.push(...fresh, ...skipped.flatMap(x => x.r.txs.map(toOnce)).filter(i => !known.has(i.src)));
+      if (!add.length) return 'Coche au moins une ligne.';
+      toast(`${add.length} mouvement${add.length > 1 ? 's ajoutés' : ' ajouté'}`, update(q => { q.items.push(...add); }));
+    },
+  });
+}
+
+/* ---------- Rappels, sauvegarde, export ---------- */
+
+on('ics', () => sheet('Rappels avant prélèvement', html`<p>L'app crée un fichier à ouvrir avec le calendrier de ton téléphone. Chaque prélèvement y devient un évènement répété, avec une alerte à 9 h.</p>${field('Me prévenir', html`<select name="n">${options([['0', 'Le jour même'], ['1', 'La veille'], ['2', '2 jours avant'], ['3', '3 jours avant'], ['7', '1 semaine avant']], '1')}</select>`)}${check('inc', 'Ajouter aussi les revenus', false)}<p class="muted small" style="margin-top:10px">Range-les dans un calendrier à part : tu pourras le supprimer d'un geste et importer une version à jour si tes charges changent.</p>${foot('Créer le fichier')}`, {
+  onSubmit: async f => { const { text, count } = buildIcs(P(), eur, { daysBefore: +f.elements.n.value, incomes: f.elements.inc.checked }); if (!count) return 'Ajoute d’abord au moins une charge.'; if (await deliver('prelevements.ics', text, 'text/calendar')) toast(`${count} rappel${count > 1 ? 's' : ''} dans le fichier`); },
+}));
+on('export', () => sheet('Sauvegarder mes données', html`<p>Un seul fichier avec tous tes profils. Range-le dans Fichiers, iCloud ou Drive pour changer de téléphone ou réparer une erreur.</p>${field('Mot de passe (facultatif)', html`<input name="pass" type="password" autocomplete="new-password">`, 'Il chiffre le fichier. Sans lui, impossible de le rouvrir : note-le.')}${foot('Créer la sauvegarde')}`, {
+  onSubmit: async f => { const ok = await deliver(`reste-sauvegarde-${D.today()}.json`, await backup(f.elements.pass.value), 'application/json'); if (ok) { update((_, s) => { s.lastExport = D.today(); }); toast('Sauvegarde créée'); } },
+}));
+on('csv', async () => {
+  const p = P(), t = D.today(), q = s => `"${String(s).replace(/^([=+\-@\t])/, "'$1").replace(/"/g, '""')}"`;
+  const rows = M.occurrences(p, D.addMonths(D.monthOf(t), -12) + '-01', D.lastDay(D.addMonths(D.monthOf(t), 11)));
+  const text = '\ufeff' + ['Date;Nom;Catégorie;Type;Montant', ...rows.map(o => [o.date.split('-').reverse().join('/'), q(o.name), q(catOf(p, o.cat).name), o.kind === 'fixed' ? 'Régulier' : 'Ponctuel', (M.signed(o) / 100).toFixed(2).replace('.', ',')].join(';'))].join('\r\n');
+  if (await deliver(`reste-${t}.csv`, text, 'text/csv')) toast('Export créé');
+});
+on('restore', () => pickFile('.json,application/json', async file => {
+  let d; try { d = JSON.parse(await file.text()); } catch { return toast("Ce fichier n'est pas une sauvegarde lisible"); }
+  if (isFinance2(d)) return importOld(d);
+  if (d.app !== 'reste') return toast("Ce fichier n'est pas une sauvegarde de cette app");
+  const apply = data => { const n = (data.profiles || []).length, before = JSON.stringify(S), had = S.started; replaceAll(data); toast(`Sauvegarde restaurée (${n} profil${n > 1 ? 's' : ''})`, had ? () => replaceAll(JSON.parse(before)) : null); };
+  if (!d.box) { closeSheet(); return apply(await readBackup(d)); }
+  sheet('Sauvegarde protégée', html`${field('Mot de passe', html`<input name="pass" type="password">`)}${foot('Restaurer')}`, { onSubmit: async f => { try { apply(await readBackup(d, f.elements.pass.value)); } catch { return 'Mot de passe incorrect.'; } } });
+}));
+on('oldfinance', () => importOld(oldFinance2()));
+function importOld(d) {
+  const p = M.cleanProfile(fromFinance2(d, S.started ? 'Finance2' : 'Moi'));
+  if (!S.started) replaceAll({ ...S, profiles: [p], active: p.id });
+  else update((_, s) => { s.profiles.push(p); s.active = p.id; });
+  toast(`Finance2 repris : ${p.items.length} mouvements, ${p.debts.length} dette${p.debts.length > 1 ? 's' : ''}`);
+}
+
+/* ---------- Profils, catégories, code, effacement ---------- */
+
+on('profile', el => { update((_, s) => { s.active = el.dataset.id; }); U.cat = ''; U.sim.clear(); });
+on('profedit', el => {
+  const x = S.profiles.find(p => p.id === el.dataset.id);
+  sheet(x ? 'Modifier le profil' : 'Nouveau profil', html`${field('Nom', html`<input name="name" value="${x?.name}" maxlength="40" placeholder="Couple, activité…">`)}${foot('Enregistrer', x && S.profiles.length > 1 ? html`<button class="btn w d" value="del">Supprimer ce profil et ses données</button>` : '')}`, {
+    onSubmit: (f, b) => {
+      if (b?.value === 'del') return void toast(`Profil ${x.name} supprimé`, update((_, s) => { s.profiles = s.profiles.filter(p => p.id !== x.id); if (s.active === x.id) s.active = s.profiles[0].id; }));
+      const name = f.elements.name.value.trim(); if (!name) return 'Donne un nom au profil.';
+      toast('Profil enregistré', update((q, s) => { if (x) s.profiles.find(p => p.id === x.id).name = name; else { const n = { ...M.newProfile(name), currency: q.currency }; s.profiles.push(n); s.active = n.id; } }));
+    },
+  });
+});
+const CAT_ICONS = ['tag', 'pet', 'baby', 'book', 'coffee', 'wrench', 'star', 'users', 'sport', 'voyage', 'dons', 'energie', 'credit', 'loisirs'];
+on('cats', () => sheet('Mes catégories', html`${P().cats.map(c => html`<div class="kv" style="align-items:center">${icon(catIcon(c))}<b style="flex:1;text-align:left">${c.name}</b><button type="button" class="ib" data-do="catdel" data-id="${c.id}" aria-label="Supprimer ${c.name}">${icon('trash')}</button></div>`)}
+  ${field('Nouvelle catégorie', html`<input name="name" maxlength="30" placeholder="Animaux, travaux…">`)}${field('C’est plutôt', html`<select name="need">${options([['besoin', 'Un besoin'], ['envie', 'Une envie']], 'envie')}</select>`)}
+  <div class="f"><span>Icône</span><div class="chips" style="margin:0 -18px;padding:4px 18px">${CAT_ICONS.map((k, n) => html`<label class="chip" style="cursor:pointer"><input type="radio" name="icon" value="${k}" ${n ? '' : raw('checked')} style="width:16px;min-height:16px;height:16px;appearance:auto;-webkit-appearance:auto;accent-color:var(--act);padding:0">${icon(k)}<span class="sr">${k}</span></label>`)}</div></div>${foot('Ajouter la catégorie')}`, {
+  onSubmit: f => { const name = f.elements.name.value.trim(); if (!name) return 'Donne un nom à la catégorie.'; toast('Catégorie ajoutée', update(p => { p.cats.push({ id: 'x' + uid(), name, need: f.elements.need.value, icon: f.elements.icon.value, hue: 1 + (p.cats.length % 8) }); })); },
+}));
+on('catdel', el => { const undo = update(p => { p.cats = p.cats.filter(c => c.id !== el.dataset.id); p.items.forEach(i => { if (i.cat === el.dataset.id) i.cat = 'autre'; }); delete p.budgets[el.dataset.id]; }); closeSheet(); toast('Catégorie supprimée', undo); });
+on('catview', el => {
+  const p = P(), c = catOf(p, el.dataset.c), occ = M.monthSummary(p, U.ym).occ.filter(o => o.cat === el.dataset.c && o.type === 'out');
+  sheet(c.name, html`<p class="muted">${D.fmtMonth(U.ym)} : ${amt(M.sum(occ, o => o.amount))}</p><ul class="rows">${occ.map(o => html`<li><button type="button" class="row" data-do="occ" data-key="${o.key}" data-date="${o.date}">${tile(o.item || { cat: o.cat })}<span class="t"><b>${o.name}</b><span>${D.fmtWeek(o.date)}</span></span><span class="a">${signedAmt(o)}</span></button></li>`)}</ul>${occ.length ? '' : html`<p class="muted" style="margin-top:10px">Rien ce mois-ci. La moyenne vient d'autres mois.</p>`}`);
+});
+on('lock', () => sheet(isLocked() ? 'Changer le code' : 'Protéger par un code', html`<p class="muted">Tes données sont chiffrées avec ce code. Si tu l'oublies, elles sont perdues : fais d'abord une sauvegarde.</p>${isLocked() ? field('Code actuel', html`<input name="old" type="password" autocomplete="current-password">`) : ''}${field('Nouveau code', html`<input name="a" type="password" autocomplete="new-password">`, '4 caractères au minimum. Des lettres en plus des chiffres le rendent bien plus solide.')}${field('Confirme le code', html`<input name="b" type="password" autocomplete="new-password">`)}${foot(isLocked() ? 'Changer le code' : 'Activer le code', isLocked() ? html`<button class="btn w d" value="off">Retirer le code</button>` : '')}`, {
+  onSubmit: async (f, b) => {
+    if (isLocked() && !(await unlock(f.elements.old.value))) return 'Code actuel incorrect.';
+    if (b?.value === 'off') { await setLock(null); update(() => {}); return void toast('Code retiré'); }
+    if (f.elements.a.value.length < 4) return 'Le code doit avoir au moins 4 caractères.';
+    if (f.elements.a.value !== f.elements.b.value) return 'Les deux codes sont différents.';
+    await setLock(f.elements.a.value); update(() => {}); toast('Code activé');
+  },
+}));
+on('wipe', () => confirmSheet('Effacer toutes les données ?', `Tous les profils, charges et réglages de cet appareil seront supprimés. C'est définitif${S.lastExport ? '' : ', et tu n’as encore aucune sauvegarde'}.`, 'Tout effacer', () => { wipe(); location.hash = '#mois'; }));
+on('forgot', () => confirmSheet('Code oublié', "Sans le code, les données chiffrées ne peuvent pas être relues. Tu peux tout effacer et repartir d'une sauvegarde.", 'Effacer et recommencer', () => { wipe(); }));
