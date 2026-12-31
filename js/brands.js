@@ -39,7 +39,7 @@ Saur|saur.com|energie|
 Eau de Paris|eaudeparis.fr|energie|
 MAIF|maif.fr|assurance|
 MACIF|macif.fr|assurance|
-Matmut|matmut.fr|assurance|
+Matmut|recrutement.matmut.fr|assurance|
 MAAF|maaf.fr|assurance|
 MMA|mma.fr|assurance|
 GMF|gmf.fr|assurance|
@@ -62,7 +62,7 @@ Harmonie Mutuelle|harmonie-mutuelle.fr|sante|harmonie mut
 MGEN|mgen.fr|sante|
 Malakoff Humanis|malakoffhumanis.com|sante|malakoff
 AG2R La Mondiale|ag2rlamondiale.fr|sante|ag2r
-Aésio|aesio.fr|sante|aesio mutuelle
+Aésio|ensemble.aesio.fr|sante|aesio mutuelle
 La Mutuelle Générale|lamutuellegenerale.fr|sante|
 Heyme|heyme.care|sante|
 Klesia|klesia.fr|sante|
@@ -72,7 +72,7 @@ Ameli|ameli.fr|sante|cpam,assurance maladie
 Crédit Mutuel|creditmutuel.fr|impots|
 CIC|cic.fr|impots|
 Crédit Agricole|credit-agricole.fr|impots|
-BNP Paribas|mabanque.bnpparibas|impots|bnp,bnpparibas
+BNP Paribas|bnpparibas.fr|impots|bnp,bnpparibas
 Société Générale|sg.fr|impots|=sg,societe generale
 LCL|lcl.fr|impots|credit lyonnais
 Caisse d'Épargne|caisse-epargne.fr|impots|
@@ -95,7 +95,7 @@ Impôts|impots.gouv.fr|impots|dgfip,direction generale des finances,impot sur le
 Urssaf|urssaf.fr|impots|
 Amendes|amendes.gouv.fr|impots|=amende,antai,amende.gouv
 Cofidis|cofidis.fr|credit|
-Cetelem|cetelem.fr|credit|
+Cetelem|cetelem.es|credit|
 Sofinco|sofinco.fr|credit|
 Floa|floabank.fr|credit|floa bank,banque casino
 Younited|younited-credit.com|credit|younited credit
@@ -103,8 +103,8 @@ Oney|oney.fr|credit|
 Alma|almapay.com|credit|=alma,alma pay
 Klarna|klarna.com|credit|
 Franfinance|franfinance.fr|credit|
-Carrefour Banque|carrefour-banque.fr|credit|
-Mobilize|mobilize-fs.fr|credit|diac,rci banque
+Carrefour Banque|carrefour.fr|credit|
+Mobilize|mobilize.fr|credit|diac,rci banque
 Trade Republic|traderepublic.com|epargne|
 Yomoni|yomoni.fr|epargne|
 Coinbase|coinbase.com|epargne|
@@ -172,7 +172,7 @@ Xbox|xbox.com|tech|xbox game pass,game pass
 Nintendo|nintendo.com|tech|nintendo switch online
 Steam|steampowered.com|tech|=steam,steam games
 Epic Games|epicgames.com|tech|
-EA|ea.com|tech|ea sports,ea play,electronic arts
+EA|help.ea.com|tech|ea sports,ea play,electronic arts
 Roblox|roblox.com|tech|
 Discord|discord.com|tech|discord nitro
 Snapchat|snapchat.com|tech|snapchat+,snap inc
@@ -239,8 +239,8 @@ E.Leclerc|e.leclerc|courses|leclerc
 Auchan|auchan.fr|courses|
 Lidl|lidl.fr|courses|
 Aldi|aldi.fr|courses|
-Intermarché|intermarche.com|courses|
-Monoprix|monoprix.fr|courses|monop'
+Intermarché|intermarche.pl|courses|
+Monoprix|courses.monoprix.fr|courses|monop'
 Franprix|franprix.fr|courses|
 Super U|coursesu.com|courses|hyper u,u express,systeme u
 Picard|picard.fr|courses|picard surgeles
@@ -255,7 +255,7 @@ McDonald's|mcdonalds.fr|resto|mcdo,mc do,mcdonalds,mac do
 Burger King|burgerking.fr|resto|
 KFC|kfc.fr|resto|
 Quick|quick.fr|resto|=quick
-Subway|subway.com|resto|
+Subway|restaurants.subway.com|resto|
 Starbucks|starbucks.fr|resto|
 Domino's|dominos.fr|resto|dominos,dominos pizza
 Uber Eats|ubereats.com|resto|ubereats
@@ -279,7 +279,7 @@ Leroy Merlin|leroymerlin.fr|shopping|
 Castorama|castorama.fr|shopping|
 Nike|nike.com|shopping|
 Adidas|adidas.fr|shopping|
-Sephora|sephora.fr|shopping|
+Sephora|sephora.com|shopping|
 Cdiscount|cdiscount.com|shopping|
 Veepee|veepee.fr|shopping|
 Leboncoin|leboncoin.fr|shopping|le bon coin
@@ -294,20 +294,20 @@ Emirates|emirates.com|voyage|
 easyJet|easyjet.com|voyage|
 Ryanair|ryanair.com|voyage|
 Transavia|transavia.com|voyage|
-Vueling|vueling.com|voyage|
+Vueling|tickets.vueling.com|voyage|
 flydubai|flydubai.com|voyage|
-Foncia|foncia.com|logement|
+Foncia|myfoncia.fr|logement|
 Nexity|nexity.fr|logement|
 Citya|citya.com|logement|
 CDC Habitat|cdc-habitat.fr|logement|
 Action Logement|actionlogement.fr|logement|
-Verisure|verisure.fr|logement|securitas direct
+Verisure|verisure.es|logement|securitas direct
 CAF|caf.fr|aides|=caf,allocations familiales
 France Travail|francetravail.fr|aides|pole emploi
 Unicef|unicef.fr|dons|
 Croix-Rouge|croix-rouge.fr|dons|croix rouge
 Restos du Cœur|restosducoeur.org|dons|restos du coeur
-Médecins sans frontières|msf.fr|dons|msf
+Médecins sans frontières|msf.org|dons|msf
 Secours Islamique|secours-islamique.org|dons|secours islamique france`;
 
 export const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').replace(/[’`]/g, "'").replace(/ \+/g, '+').replace(/\s+/g, ' ').trim();
@@ -340,4 +340,6 @@ export function searchBrands(q, max = 12) {
   const score = b => { const k = norm(b.name); return k.startsWith(n) ? 0 : k.split(/[ '-]/).some(w => w.startsWith(n)) ? 1 : [...b.words, ...b.exact].some(w => w.startsWith(n)) ? 2 : k.includes(n) ? 3 : 9; };
   return BRANDS.map(b => [score(b), b]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length).slice(0, max).map(x => x[1]);
 }
+/** Sites dont le logo est introuvable à l'adresse principale : on le prend sur un autre site de la marque. */
+export const MOVED = { 'matmut.fr': 'recrutement.matmut.fr', 'aesio.fr': 'ensemble.aesio.fr', 'mabanque.bnpparibas': 'bnpparibas.fr', 'cetelem.fr': 'cetelem.es', 'carrefour-banque.fr': 'carrefour.fr', 'mobilize-fs.fr': 'mobilize.fr', 'ea.com': 'help.ea.com', 'intermarche.com': 'intermarche.pl', 'monoprix.fr': 'courses.monoprix.fr', 'subway.com': 'restaurants.subway.com', 'sephora.fr': 'sephora.com', 'vueling.com': 'tickets.vueling.com', 'foncia.com': 'myfoncia.fr', 'verisure.fr': 'verisure.es', 'msf.fr': 'msf.org' };
 export const POPULAR = ['Netflix', 'Spotify', 'Free', 'EDF', 'Orange', 'Prime Video', 'Disney+', 'Basic-Fit', 'Canal+', 'iCloud', 'MAIF', 'SFR', 'YouTube', 'ChatGPT', 'Navigo', 'Bouygues Telecom', 'PlayStation', 'UGC', 'Deezer', 'Engie', 'MACIF', 'Crunchyroll', 'Fitness Park', 'TotalEnergies'].map(n => BRANDS.find(b => b.name === n));

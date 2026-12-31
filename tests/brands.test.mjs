@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findBrand, searchBrands, BRANDS, POPULAR } from '../js/brands.js';
+import { findBrand, searchBrands, BRANDS, POPULAR, MOVED } from '../js/brands.js';
 import { guessCategory, CATEGORIES } from '../js/categories.js';
 
 test('le catalogue est cohérent', () => {
@@ -27,4 +27,8 @@ test('recherche pendant la frappe', () => {
   assert.equal(searchBrands('spo')[0].name, 'Spotify');
   assert.ok(searchBrands('mac').some(b => b.name === 'MACIF'));
   assert.deepEqual(searchBrands(''), []);
+});
+test('les sites enregistrés avant un changement d’adresse mènent encore à une marque', () => {
+  const sites = new Set(BRANDS.map(b => b.domain));
+  for (const [old, now] of Object.entries(MOVED)) { assert.ok(!sites.has(old), old); assert.ok(sites.has(now), now); }
 });
