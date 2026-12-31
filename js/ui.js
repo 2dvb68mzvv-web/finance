@@ -89,9 +89,9 @@ export async function deliver(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   return true;
 }
-export const pickFile = (accept, fn) => {
+export const pickFile = (accept, fn, several) => {
   const i = document.createElement('input');
-  i.type = 'file'; if (accept) i.accept = accept; i.style.display = 'none';
-  i.onchange = () => { if (i.files[0]) fn(i.files[0]); i.remove(); };
+  i.type = 'file'; i.multiple = !!several; if (accept) i.accept = accept; i.style.display = 'none';
+  i.onchange = () => { if (i.files[0]) fn(several ? [...i.files] : i.files[0]); i.remove(); };
   document.body.append(i); i.click();
 };

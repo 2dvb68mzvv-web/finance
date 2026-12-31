@@ -7,6 +7,8 @@ import { guessCategory, listFor, catOf } from './categories.js';
 import { parseAmount, toInput, CURRENCIES, money } from './money.js';
 import { decode, parseStatement, detectRecurring, toItem, toOnce, parseBulk, isFinance2, fromFinance2 } from './importers.js';
 import { buildIcs } from './ics.js';
+import { pdfItems } from './pdf.js';
+import { parsePdf } from './statement-pdf.js';
 import { html, icon, raw, $, $$, on, sheet, closeSheet, field, options, check, confirmSheet, toast, deliver, pickFile, render } from './ui.js';
 import { U, eur, amt, signedAmt, tile, catIcon } from './state.js';
 
@@ -337,33 +339,97 @@ on('bulk', () => {
 
 /* ---------- Relevé bancaire ---------- */
 
-on('statement', () => sheet('Lire un relevé bancaire', html`<p>Télécharge ton relevé depuis le site de ta banque au format <b>CSV</b> ou <b>OFX</b>, L'app repère ce qui revient et te propose de l'ajouter. Un mois suffit pour démarrer ; avec 3 mois ou plus, elle voit aussi les hausses de prix et les paiements trimestriels.</p><p class="note" style="margin-top:14px">Le fichier est lu sur ton téléphone. Il n'est envoyé nulle part.</p><p class="err" role="alert"></p><div class="foot"><button type="button" class="btn p w" data-do="pickstatement">${icon('upload')}Choisir le fichier</button></div>`));
-on('pickstatement', () => pickFile('', async file => {
-  let txs = [];
-  try { txs = parseStatement(decode(await file.arrayBuffer())); } catch { /* traité juste après */ }
-  if (!txs.length) { const e = $('#sheet .err'); if (e) e.textContent = 'Aucune opération reconnue. Vérifie que le fichier est bien un CSV ou un OFX (pas un PDF ni un Excel).'; return; }
-  statementReview(txs);
-}));
-function statementReview(txs) {
-  const p = P(), known = new Set(p.items.map(i => i.src).filter(Boolean)), names = new Set(p.items.filter(i => i.freq !== 'once').map(i => i.type + i.name.toLowerCase()));
+on('statement', () => sheet('Lire un relevé bancaire', html`<p>Choisis le relevé téléchargé depuis ta banque : <b>PDF</b>, CSV ou OFX. L'app repère ce qui revient et te propose de l'ajouter.</p><p style="margin-top:10px">Un mois suffit pour démarrer. Tu peux aussi choisir plusieurs mois d'un coup : elle verra alors les hausses de prix et les paiements trimestriels.</p><p class="note" style="margin-top:14px">Les fichiers sont lus sur ton téléphone. Ils ne sont envoyés nulle part.</p><p class="muted small" id="reading" role="status" style="margin-top:12px"></p><div class="foot"><p class="err" role="alert"></p><button type="button" class="btn p w" data-do="pickstatement">${icon('upload')}Choisir les fichiers</button></div>`));
+
+const isPdf = b => String.fromCharCode(...new Uint8Array(b, 0, Math.min(1024, b.byteLength))).includes('%PDF-');
+/** Lit un fichier → comptes trouvés : [{ title, opening, closing, txs, check, gap }] */
+async function readStatement(file, password) {
+  const buf = await file.arrayBuffer();
+  if (!isPdf(buf)) { const txs = parseStatement(decode(buf)); return txs.length ? [{ title: '', opening: null, closing: null, txs, check: 'none', gap: 0 }] : []; }
+  const pages = await pdfItems(buf, password);
+  if (!pages.some(p => p.length)) throw new Error('scan');
+  return parsePdf(pages);
+}
+on('pickstatement', () => pickFile('', async files => {
+  const err = m => { const e = $('#sheet .err'); if (e) e.textContent = m; const r = $('#reading'); if (r) r.textContent = ''; const b = $('#sheet [data-do=pickstatement]'); if (b) b.disabled = false; };
+  const btn = $('#sheet [data-do=pickstatement]'); if (btn) btn.disabled = true;
+  const found = [];
+  for (const [k, file] of files.entries()) {
+    const r = $('#reading'); if (!r) return; // feuille fermée entre-temps
+    r.textContent = files.length > 1 ? `Lecture du fichier ${k + 1} sur ${files.length}…` : 'Lecture du relevé…';
+    const who = files.length > 1 ? `« ${file.name} »` : 'Ce fichier';
+    try {
+      const s = await readStatement(file);
+      if (!s.length) return err(`${who} ne contient aucune opération reconnue. Essaie le relevé de compte mensuel, ou la saisie rapide.`);
+      found.push(...s);
+    } catch (e) {
+      if (e?.message === 'scan') return err(`${who} est une image scannée : il n'y a pas de texte à lire. Télécharge le relevé d'origine depuis le site de ta banque.`);
+      if (e?.name === 'PasswordException') return askPdfPassword(file, files.length > 1);
+      return err(`${who} n'a pas pu être lu. S'il s'ouvre bien ailleurs, essaie de le télécharger à nouveau.`);
+    }
+  }
+  chooseAccount(found);
+}, true));
+function askPdfPassword(file, several) {
+  sheet('PDF protégé', html`<p class="muted">« ${file.name} » demande un mot de passe.${several ? ' Il sera lu seul : tu pourras importer les autres ensuite.' : ''}</p>${field('Mot de passe du PDF', html`<input name="pass" type="password" autocomplete="off">`)}${foot('Ouvrir')}`, {
+    onSubmit: async f => { let s; try { s = await readStatement(file, f.elements.pass.value); } catch { return 'Mot de passe incorrect.'; } if (!s.length) return 'Aucune opération reconnue dans ce fichier.'; chooseAccount(s); return false; },
+  });
+}
+/** Un relevé peut réunir plusieurs comptes ; plusieurs fichiers peuvent suivre le même compte. */
+function chooseAccount(found) {
+  const by = new Map();
+  for (const s of found) { const k = s.title.toLowerCase().replace(/\b(du|au|le)\b.*$/, '').replace(/[^a-z0-9]/g, ''); by.set(k, [...(by.get(k) || []), s]); }
+  const accounts = [...by.values()].map(joinSections).sort((a, b) => b.txs.length - a.txs.length);
+  if (accounts.length === 1) return statementReview(accounts[0]);
+  sheet('Quel compte importer ?', html`<p class="muted">Ce relevé réunit ${accounts.length} comptes. Choisis celui que tu suis dans ce profil.</p><ul class="rows" style="margin-top:8px">${accounts.map((a, k) => html`<li><button type="button" class="row" data-account="${k}">${icon('credit')}<span class="t"><b>${a.title || 'Compte sans nom'}</b><span>${a.txs.length} opération${a.txs.length > 1 ? 's' : ''}</span></span>${a.closing ? html`<span class="a">${amt(a.closing.amount)}</span>` : ''}</button></li>`)}</ul>`)
+    .addEventListener('click', e => { const b = e.target.closest('[data-account]'); if (b) statementReview(accounts[+b.dataset.account]); });
+}
+function joinSections(list) {
+  const l = [...list].sort((a, b) => a.txs[0].date.localeCompare(b.txs[0].date)), txs = [], seen = new Map();
+  // Deux relevés qui se chevauchent : une opération déjà lue dans l'autre fichier n'est pas reprise.
+  l.forEach((s, f) => {
+    const mine = {};
+    s.txs.forEach(t => { const k = `${t.date}|${t.amount}|${t.label}`; mine[k] = (mine[k] || 0) + 1; if (mine[k] > (seen.get(k) || 0)) txs.push(t); });
+    Object.entries(mine).forEach(([k, n]) => seen.set(k, Math.max(n, seen.get(k) || 0)));
+  });
+  txs.sort((a, b) => a.date.localeCompare(b.date));
+  const bad = l.filter(s => s.check === 'ko');
+  return { title: l[0].title, txs, opening: l[0].opening, closing: l.at(-1).closing, check: bad.length ? 'ko' : l.every(s => s.check === 'ok') ? 'ok' : l.some(s => s.check === 'unsure') ? 'unsure' : 'none', gap: M.sum(bad, s => s.gap) };
+}
+function statementReview({ txs, check: state, gap, opening, closing }) {
+  const p = P(), t = D.today(), known = new Set(p.items.map(i => i.src).filter(Boolean)), names = new Set(p.items.filter(i => i.freq !== 'once').map(i => i.type + i.name.toLowerCase()));
   const { recurring, maybe, others } = detectRecurring(txs), dup = x => names.has(x.type + x.name.toLowerCase());
   // Ce qui correspond à une charge déjà suivie n'est pas proposé une seconde fois en ponctuel.
   const fresh = others.map(toOnce).filter(i => !known.has(i.src) && !dup(i));
   const items = [...recurring, ...maybe].map(r => ({ r, item: toItem(r), dup: dup(r) })), seen = recurring.length;
+  // Le solde imprimé en bas du relevé sert de point de départ, sauf si un solde plus récent est connu.
+  const bal = closing?.date && closing.date <= t && !(M.lastAnchor(p)?.date >= closing.date) ? closing : null;
   const line = ({ r, item, dup }, k) => html`<label class="row" style="cursor:pointer"><input type="checkbox" name="r${k}" ${r.sure && !dup ? raw('checked') : ''}>${tile(item)}<span class="t"><b>${item.name}</b><span>${dup ? 'Déjà dans tes charges' : r.txs.length > 1 ? `${FREQS[item.freq].short}, vu ${r.txs.length} fois` : `Le ${D.parts(item.start)[2]} du mois, ${catOf(p, item.cat).name.toLowerCase()}`}</span></span><span class="a">${signedAmt({ type: item.type, amount: r.amount })}</span></label>`;
   const f = sheet(`${txs.length} opérations lues`, html`<p class="muted">Du ${D.fmtFull(txs[0].date)} au ${D.fmtFull(txs.at(-1).date)}.</p>
+    ${state === 'ok' ? html`<p class="alert" style="margin-top:10px">${icon('check')}<span><b>Lecture vérifiée</b>Les opérations correspondent aux soldes du relevé.</span></p>` : state === 'ko' ? html`<p class="alert warn" style="margin-top:10px">${icon('warn')}<span><b>Lecture à contrôler</b>Il y a ${eur(Math.abs(gap))} d'écart avec les soldes du relevé. Une ligne a pu être mal lue : compare avant d'ajouter.</span></p>` : state === 'unsure' ? html`<p class="alert warn" style="margin-top:10px">${icon('warn')}<span><b>Sens à contrôler</b>Ce relevé ne distingue pas clairement les dépenses des revenus. Vérifie les signes + et −.</span></p>` : ''}
     ${seen ? html`<h3 style="margin-top:16px">Ce qui revient régulièrement</h3>${items.slice(0, seen).map(line)}` : ''}
     ${maybe.length ? html`<h3 style="margin-top:16px">Sans doute tous les mois</h3><p class="muted small" style="margin-top:4px">Vu une seule fois, car ton relevé est court. Laisse coché ce qui revient chaque mois.</p>${items.slice(seen).map((x, k) => line(x, seen + k))}` : ''}
     ${items.length ? '' : html`<p style="margin-top:14px">Rien de régulier repéré. Un relevé sur 3 mois ou plus donne de meilleurs résultats.</p>`}
-    ${fresh.length ? check('others', `Ajouter aussi les ${fresh.length} autres opérations`, false, 'Comme dépenses et revenus ponctuels, classés par catégorie') : ''}${foot('Ajouter la sélection')}`, {
+    <div id="rest">${check('others', html`<span id="restn"></span>`, false, 'Comme dépenses et revenus ponctuels, classés par catégorie')}</div>
+    ${bal ? check('bal', html`Reprendre le solde du relevé : <span class="amt">${eur(bal.amount)}</span>`, state === 'ok', `Au ${D.fmtFull(bal.date)}, comme point de départ des prévisions`) : ''}${foot('Ajouter la sélection')}`, {
     onSubmit: () => {
-      const chosen = items.filter((_, k) => f.elements['r' + k]?.checked), skipped = items.filter((_, k) => !f.elements['r' + k]?.checked && !items[k].dup);
-      const add = chosen.map(x => x.item);
-      if (f.elements.others?.checked) add.push(...fresh, ...skipped.flatMap(x => x.r.txs.map(toOnce)).filter(i => !known.has(i.src)));
-      if (!add.length) return 'Coche au moins une ligne.';
-      toast(`${add.length} mouvement${add.length > 1 ? 's ajoutés' : ' ajouté'}`, update(q => { q.items.push(...add); }));
+      const add = items.filter((_, k) => f.elements['r' + k].checked).map(x => x.item);
+      if (f.elements.others.checked) add.push(...rest());
+      const useBal = bal && f.elements.bal.checked;
+      if (!add.length && !useBal) return 'Coche au moins une ligne.';
+      toast(add.length ? `${add.length} mouvement${add.length > 1 ? 's ajoutés' : ' ajouté'}` : 'Solde enregistré', update(q => {
+        q.items.push(...add);
+        if (!useBal) return;
+        const at = Date.now() + 1; // après les opérations ajoutées, déjà comprises dans ce solde
+        if (f.elements.others?.checked && opening?.date && !q.anchors.some(a => a.date <= opening.date)) M.addAnchor(q, { amount: opening.amount, date: opening.date, at, includesToday: true });
+        M.addAnchor(q, { amount: bal.amount, date: bal.date, at, includesToday: true });
+      }));
     },
   });
+  // Les lignes décochées rejoignent les opérations ponctuelles : le compte suit les cases.
+  function rest() { return [...fresh, ...items.filter((x, k) => !x.dup && !f.elements['r' + k].checked).flatMap(x => x.r.txs.map(toOnce)).filter(i => !known.has(i.src))]; }
+  const count = () => { const n = rest().length; $('#rest', f).hidden = !n; $('#restn', f).textContent = n > 1 ? `Ajouter aussi les ${n} autres opérations` : "Ajouter aussi l'autre opération"; };
+  f.addEventListener('input', count); count();
 }
 
 /* ---------- Rappels, sauvegarde, export ---------- */

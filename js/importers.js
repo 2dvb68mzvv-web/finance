@@ -107,7 +107,7 @@ function parseOfx(text) {
 /** Nettoie un libellé bancaire : « PRLV SEPA FREE MOBILE 1234 » → « Free Mobile ». */
 export function cleanLabel(label) {
   let s = ' ' + label.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') + ' ';
-  s = s.replace(/\b(PRLV|PRELEVEMENT|PRELVT|PRLVT|SEPA|VIREMENT|VIRT?|INSTANTANE|INST|ACHAT|PAIEMENT|FACTURE|CARTE|CB|TPE|RECU|EMIS|EUROPEEN|PERMANENT|DE|DU|EN FAVEUR|FAVEUR|ECH|ECHEANCE|REF|MANDAT|MDT|ICS|RUM|ID|NUM|NO|EUR)\b/g, ' ')
+  s = s.replace(/\b(PRLV|PRELEVEMENT|PRELVT|PRLVT|SEPA|VIREMENT|VIRT?|INSTANTANE|INST|ACHAT|PAIEMENT|FACTURE|CARTE|CB|PSC|TPE|RECU|EMIS|EUROPEEN|PERMANENT|DE|DU|EN FAVEUR|FAVEUR|ECH|ECHEANCE|REF|MANDAT|MDT|ICS|RUM|ID|NUM|NO|EUR)\b/g, ' ')
     .replace(/\*+/g, ' ').replace(/\b[A-Z]{0,4}-?\d[\dA-Z/.\-:]*\b/g, ' ').replace(/[^A-Z&'+. ]/g, ' ').replace(/\s+/g, ' ').trim();
   s = s.split(' ').slice(0, 4).join(' ');
   return s ? s.toLowerCase().replace(/(^|[ .'&+])([a-z])/g, (_, a, b) => a + b.toUpperCase()) : label.slice(0, 40);

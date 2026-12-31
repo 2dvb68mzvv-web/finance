@@ -1,7 +1,7 @@
 // Hors connexion : réseau d'abord (3 s maximum), sinon la dernière version gardée.
-const CACHE = 'reste-1.0.1';
+const CACHE = 'reste-1.1.0';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/archivo-latin.woff2', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  ...['app', 'categories', 'charts', 'dates', 'demo', 'forms', 'icons', 'ics', 'importers', 'model', 'money', 'state', 'store', 'ui', 'views'].map(f => `js/${f}.js`)];
+  ...['app', 'categories', 'charts', 'compat', 'dates', 'demo', 'forms', 'icons', 'ics', 'importers', 'model', 'money', 'pdf', 'pdf-worker', 'state', 'statement-pdf', 'store', 'ui', 'views'].map(f => `js/${f}.js`)];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('reste-') && n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));
