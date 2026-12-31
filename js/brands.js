@@ -239,7 +239,7 @@ E.Leclerc|e.leclerc|courses|leclerc
 Auchan|auchan.fr|courses|
 Lidl|lidl.fr|courses|
 Aldi|aldi.fr|courses|
-Intermarché|intermarche.pl|courses|
+Intermarché|intermarche.com|courses|
 Monoprix|courses.monoprix.fr|courses|monop'
 Franprix|franprix.fr|courses|
 Super U|coursesu.com|courses|hyper u,u express,systeme u
@@ -299,7 +299,7 @@ flydubai|flydubai.com|voyage|
 Foncia|myfoncia.fr|logement|
 Nexity|nexity.fr|logement|
 Citya|citya.com|logement|
-CDC Habitat|cdc-habitat.fr|logement|
+CDC Habitat|groupe-cdc-habitat.com|logement|
 Action Logement|actionlogement.fr|logement|
 Verisure|verisure.es|logement|securitas direct
 CAF|caf.fr|aides|=caf,allocations familiales
@@ -341,5 +341,5 @@ export function searchBrands(q, max = 12) {
   return BRANDS.map(b => [score(b), b]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].name.length - b[1].name.length).slice(0, max).map(x => x[1]);
 }
 /** Sites dont le logo est introuvable à l'adresse principale : on le prend sur un autre site de la marque. */
-export const MOVED = { 'matmut.fr': 'recrutement.matmut.fr', 'aesio.fr': 'ensemble.aesio.fr', 'mabanque.bnpparibas': 'bnpparibas.fr', 'cetelem.fr': 'cetelem.es', 'carrefour-banque.fr': 'carrefour.fr', 'mobilize-fs.fr': 'mobilize.fr', 'ea.com': 'help.ea.com', 'intermarche.com': 'intermarche.pl', 'monoprix.fr': 'courses.monoprix.fr', 'subway.com': 'restaurants.subway.com', 'sephora.fr': 'sephora.com', 'vueling.com': 'tickets.vueling.com', 'foncia.com': 'myfoncia.fr', 'verisure.fr': 'verisure.es', 'msf.fr': 'msf.org' };
+export const MOVED = { 'matmut.fr': 'recrutement.matmut.fr', 'aesio.fr': 'ensemble.aesio.fr', 'mabanque.bnpparibas': 'bnpparibas.fr', 'cetelem.fr': 'cetelem.es', 'carrefour-banque.fr': 'carrefour.fr', 'mobilize-fs.fr': 'mobilize.fr', 'ea.com': 'help.ea.com', 'monoprix.fr': 'courses.monoprix.fr', 'subway.com': 'restaurants.subway.com', 'sephora.fr': 'sephora.com', 'vueling.com': 'tickets.vueling.com', 'foncia.com': 'myfoncia.fr', 'verisure.fr': 'verisure.es', 'msf.fr': 'msf.org', 'cdc-habitat.fr': 'groupe-cdc-habitat.com' };
 export const POPULAR = ['Netflix', 'Spotify', 'Free', 'EDF', 'Orange', 'Prime Video', 'Disney+', 'Basic-Fit', 'Canal+', 'iCloud', 'MAIF', 'SFR', 'YouTube', 'ChatGPT', 'Navigo', 'Bouygues Telecom', 'PlayStation', 'UGC', 'Deezer', 'Engie', 'MACIF', 'Crunchyroll', 'Fitness Park', 'TotalEnergies'].map(n => BRANDS.find(b => b.name === n));
